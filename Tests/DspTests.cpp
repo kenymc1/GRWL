@@ -119,7 +119,7 @@ int main()
         auto p = defaults();
         auto b = render (p, { { 0.0, 1.0, 36 } }, 1.5);
         const float f = pitchHz (b, sr, 0.4, 0.9);
-        CHECK (std::abs (f - 65.41f) < 1.0f, "a C2 settles at 65.4 Hz (got %.2f)", f);
+        CHECK (std::abs (f - 65.41f) < 1.0f, "MIDI 36 (C1 in Ableton) settles at 65.4 Hz (got %.2f)", f);
         const float early = pitchHz (b, sr, 0.0, 0.03);
         CHECK (early > 90.0f, "the pitch drop starts high (got %.1f Hz in the first 30 ms)", early);
         CHECK (peak (b, sr, 0, 1.5) < 1.0f && peak (b, sr, 0, 0.2) > 0.3f, "a clean 808 is loud and below 0 dB (peak %.2f)", peak (b, sr, 0, 1.5));

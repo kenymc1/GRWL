@@ -735,7 +735,7 @@ public:
         printButton.setClickingTogglesState (false);
         styleChip (printButton, 11.0f);
         printButton.getProperties().set ("glow", true);
-        printButton.setTooltip ("PRINT: records one note at C2 through the whole chain, then plays that recording instead of the 808. "
+        printButton.setTooltip ("PRINT: records one note at C1 (MIDI note 36) through the whole chain, then plays that recording instead of the 808. "
                                 "Press it again while PLAY PRINT is on to print over it and stack another layer.");
         printButton.onClick = [this] { proc.printSound(); repaint(); };
         clear.setButtonText ("CLEAR");
@@ -794,7 +794,7 @@ private:
         const juce::String info = layers == 0 ? juce::String ("NOTHING PRINTED YET")
                                               : juce::String (layers) + (layers == 1 ? " LAYER" : " LAYERS") + "  /  " + juce::String (seconds, 2) + " s";
         text (g, 678.0f, 372.0f, info, layers > 0 ? t.hi : col::muted, 8.0f, W::bold, 1, 0.6f);
-        text (g, 678.0f, 334.0f, "records at C2,", col::muted, 7.5f, W::medium, 1);
+        text (g, 678.0f, 334.0f, "records at C1,", col::muted, 7.5f, W::medium, 1);
         text (g, 678.0f, 345.0f, "plays at your note", col::muted, 7.5f, W::medium, 1);
 
         const juce::Rectangle<float> r (164.0f, 396.0f, 514.0f, 104.0f);

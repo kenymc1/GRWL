@@ -145,6 +145,7 @@ void GrwlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             if (auto q = pos->getPpqPosition()) t.ppq = *q; else t.playing = false;
             if (auto sig = pos->getTimeSignature()) { t.numerator = std::max (1, sig->numerator); t.denominator = std::max (1, sig->denominator); }
         }
+    keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
     engine.process (buffer, midi, readParams(), t);
 }
 

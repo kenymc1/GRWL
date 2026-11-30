@@ -8,13 +8,13 @@
 
 namespace grwl
 {
-/** A printed sound: mono, recorded at the reference note C2. */
+/** A printed sound: mono, recorded at the reference note, MIDI 36 (C1 in Ableton, C2 in some apps). */
 struct PrintData
 {
     std::vector<float> samples;
     double sampleRate = 44100.0;
     int layers = 0;                       // how many times it has been printed over itself
-    static constexpr int refNote = 36;    // C2
+    static constexpr int refNote = 36;    // C1 in Ableton
 };
 
 class Engine
@@ -30,7 +30,7 @@ public:
     void setPrint (std::shared_ptr<const PrintData> pd);
     std::shared_ptr<const PrintData> getPrint() const;
 
-    /** Renders one note at C2 offline through the whole chain (up to SQUASH) and returns it. Message thread. */
+    /** Renders one note at MIDI 36 offline through the whole chain (up to SQUASH) and returns it. Message thread. */
     static std::shared_ptr<PrintData> renderPrint (const EngineParams& p, double sampleRate, double bpm,
                                                    std::shared_ptr<const PrintData> source);
 

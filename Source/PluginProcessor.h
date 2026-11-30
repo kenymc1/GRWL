@@ -81,6 +81,10 @@ public:
     void setTheme (int t) { apvts.state.setProperty ("uiTheme", juce::jlimit (0, 2, t), nullptr); }
     int getAnalyzer() const { return juce::jlimit (0, 3, (int) apvts.state.getProperty ("uiAnalyzer", 0)); }
     void setAnalyzer (int a) { apvts.state.setProperty ("uiAnalyzer", juce::jlimit (0, 3, a), nullptr); }
+    bool getShowKeys() const { return (bool) apvts.state.getProperty ("uiKeys", false); }
+    void setShowKeys (bool b) { apvts.state.setProperty ("uiKeys", b, nullptr); }
+    /** The on-screen keyboard's notes. Clicks on it are mixed into the MIDI GRWL plays, and incoming notes light it up. */
+    juce::MidiKeyboardState keyboardState;
     int getSelectedModule() const { return juce::jlimit (0, (int) grwl::kNumModules - 1, (int) apvts.state.getProperty ("uiModule", 1)); }
     void setSelectedModule (int m) { apvts.state.setProperty ("uiModule", m, nullptr); }
 

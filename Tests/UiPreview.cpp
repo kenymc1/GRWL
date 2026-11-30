@@ -137,6 +137,7 @@ int main (int argc, char** argv)
         if (name == "theme") { look.set ("uiTheme", value); continue; }
         if (name == "analyzer") { look.set ("uiAnalyzer", value); continue; }
         if (name == "module") { look.set ("uiModule", value); continue; }
+        if (name == "keys") { look.set ("uiKeys", value); continue; }
         if (name == "shot") { shotPath = value; continue; }
         if (name == "print") { wantPrint = value.getIntValue() > 0; continue; }
         bool found = false;

@@ -14,7 +14,7 @@ GrwlAudioProcessorEditor::GrwlAudioProcessorEditor (GrwlAudioProcessor& p)
       glide (p.apvts, "glide", "GLIDE"), bend (p.apvts, "bend", "BEND"), output (p.apvts, "out_gain", "OUTPUT"),
       presetBar (p), display (p), talkPad (p),
       tiles (p, [this] (int m) { selectModule (m); }),
-      master (p), core (p), lane (p)
+      master (p), core (p), lane (p), keyTray (p.keyboardState)
 {
     lnf.setTheme (p.getTheme());
     setLookAndFeel (&lnf);
@@ -28,8 +28,11 @@ GrwlAudioProcessorEditor::GrwlAudioProcessorEditor (GrwlAudioProcessor& p)
         editors[(size_t) m]->setBounds (16, 304, 684, 216);
     }
     for (juce::Component* c : std::initializer_list<juce::Component*> { &voice, &glide, &bend, &output, &presetBar, &display, &talkPad,
-                                                                         &tiles, &master, &core, &lane, &themePicker })
+                                                                         &tiles, &master, &core, &lane, &themePicker, &keysToggle })
         board.addAndMakeVisible (c);
+    keyTray.setLookAndFeel (&lnf);
+    addChildComponent (keyTray);
+    keysToggle.onClick = [this] { setKeysShown (! keysShown); };
 
     voice.gap = 4; voice.setFontSize (11.0f);
     for (auto* k : { &glide, &bend, &output })
@@ -52,27 +55,47 @@ GrwlAudioProcessorEditor::GrwlAudioProcessorEditor (GrwlAudioProcessor& p)
     core.setBounds (16, 528, 432, 100);
     lane.setBounds (456, 528, 528, 100);
     themePicker.setBounds (880, 664, 104, 24);
+    keysToggle.setBounds (18, 664, 72, 24);
 
     selectModule (p.getSelectedModule());
 
     setResizable (true, true);
-    setResizeLimits (designW * 6 / 10, designH * 6 / 10, designW * 2, designH * 2);
-    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) designW / designH);
-    setSize (designW, designH);
+    keysShown = ! p.getShowKeys();   // so the call below always lays out
+    setKeysShown (p.getShowKeys());
     startTimerHz (30);
 }
 
 GrwlAudioProcessorEditor::~GrwlAudioProcessorEditor()
 {
     stopTimer();
+    keyTray.setLookAndFeel (nullptr);
     board.setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
 }
 
 void GrwlAudioProcessorEditor::resized()
 {
+    const float s = (float) getWidth() / designW;
     board.setBounds (0, 0, designW, designH);
-    board.setTransform (juce::AffineTransform::scale ((float) getWidth() / designW, (float) getHeight() / designH));
+    board.setTransform (juce::AffineTransform::scale (s));
+    keyTray.setBounds (0, designH, designW, KeyTray::designH);
+    keyTray.setTransform (juce::AffineTransform::scale (s));
+}
+
+void GrwlAudioProcessorEditor::setKeysShown (bool show)
+{
+    if (show == keysShown) return;
+    keysShown = show;
+    if (proc.getShowKeys() != show) proc.setShowKeys (show);
+    keysToggle.shown = show;
+    keysToggle.repaint();
+    keyTray.setVisible (show);
+    const int h = designH + (show ? KeyTray::designH : 0);
+    const int w = getWidth() > 0 ? getWidth() : designW;
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio (0.0);   // let the new height through
+    setResizeLimits (designW * 6 / 10, h * 6 / 10, designW * 2, h * 2);
+    setSize (w, juce::roundToInt ((float) w * (float) h / (float) designW));
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) designW / h);
 }
 
 void GrwlAudioProcessorEditor::paint (juce::Graphics& g) { g.fillAll (col::bg); }
@@ -99,8 +122,8 @@ void GrwlAudioProcessorEditor::applyTheme (int t)
 juce::String GrwlAudioProcessorEditor::hoverText() const
 {
     auto* c = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
-    if (c == nullptr || ! board.isParentOf (c)) return {};
-    for (; c != nullptr && c != &board; c = c->getParentComponent())
+    if (c == nullptr || ! (board.isParentOf (c) || c == &keyTray || keyTray.isParentOf (c))) return {};
+    for (; c != nullptr && c != &board && c != this; c = c->getParentComponent())
         if (auto* t = dynamic_cast<juce::TooltipClient*> (c))
         {
             auto s = t->getTooltip();
@@ -115,6 +138,7 @@ void GrwlAudioProcessorEditor::timerCallback()
     if (proc.getTheme() != lnf.getThemeIndex()) applyTheme (proc.getTheme());
     if (proc.getAnalyzer() != display.getMode()) display.setMode (proc.getAnalyzer());
     if (proc.getSelectedModule() != selected) selectModule (proc.getSelectedModule());
+    if (proc.getShowKeys() != keysShown) setKeysShown (proc.getShowKeys());
 
     presetBar.refresh();
     display.update();

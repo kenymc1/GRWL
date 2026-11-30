@@ -48,7 +48,7 @@ static juce::MemoryBlock rewrap (WrappedState& w)
 
 static void pump (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
 
-/** A bass line: a note every half second, held for 0.3 s, walking around C2. */
+/** A bass line: a note every half second, held for 0.3 s, walking around MIDI 36 (C1 in Ableton). */
 static void notesFor (juce::MidiBuffer& midi, double sr, int start, int len)
 {
     const int every = (int) (sr * 0.5), hold = (int) (sr * 0.3);
@@ -227,7 +227,8 @@ int main (int argc, char** argv)
                 {
                     xml->setAttribute ("uiTheme", 2);
                     xml->setAttribute ("uiAnalyzer", 3);
-                    // a print: one second of a falling 110 Hz sine, recorded at C2
+                    xml->setAttribute ("uiKeys", 1);
+                    // a print: one second of a falling 110 Hz sine, recorded at MIDI 36
                     const int n = 48000;
                     juce::MemoryBlock mb ((size_t) n * sizeof (juce::int16));
                     auto* d = static_cast<juce::int16*> (mb.getData());
@@ -251,8 +252,9 @@ int main (int argc, char** argv)
                     juce::MemoryBlock s2; inst->getStateInformation (s2);
                     auto wb = unwrap (s2);
                     auto* back = wb.plugin.get();
-                    CHECK (back != nullptr && back->getIntAttribute ("uiTheme") == 2 && back->getIntAttribute ("uiAnalyzer") == 3,
-                           "the color theme and analyzer style are saved with the session");
+                    CHECK (back != nullptr && back->getIntAttribute ("uiTheme") == 2 && back->getIntAttribute ("uiAnalyzer") == 3
+                               && back->getIntAttribute ("uiKeys") == 1,
+                           "the color theme, analyzer style and keyboard are saved with the session");
                     auto* bp = back != nullptr ? back->getChildByName ("PRINT") : nullptr;
                     CHECK (bp != nullptr && bp->getIntAttribute ("layers") == 2 && bp->getStringAttribute ("data").length() > 1000,
                            "the print is saved with the session (%d layers)", bp != nullptr ? bp->getIntAttribute ("layers") : 0);
@@ -261,7 +263,8 @@ int main (int argc, char** argv)
 
             // editor opens with the saved look, resizes and closes
             std::unique_ptr<juce::AudioProcessorEditor> ed (inst->createEditorIfNeeded());
-            CHECK (ed != nullptr && ed->getWidth() >= 1000 && ed->getHeight() >= 700, "editor opens (%d x %d)", ed ? ed->getWidth() : 0, ed ? ed->getHeight() : 0);
+            CHECK (ed != nullptr && ed->getWidth() == 1000 && ed->getHeight() == 792, "editor opens with the keyboard dropped down (%d x %d)",
+                   ed ? ed->getWidth() : 0, ed ? ed->getHeight() : 0);
             if (ed)
             {
                 juce::AudioBuffer<float> buf (2, 512);

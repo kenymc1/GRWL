@@ -65,7 +65,8 @@ if(GRWL_BUILD_PLUGIN)
         Source/gui/Widgets.cpp
         Source/gui/TopDisplay.cpp
         Source/gui/Panels.cpp
-        Source/gui/PresetBar.cpp)
+        Source/gui/PresetBar.cpp
+        Source/gui/Keys.cpp)
 
     target_include_directories(GRWL PRIVATE Source)
 

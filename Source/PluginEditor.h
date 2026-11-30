@@ -5,6 +5,7 @@
 #include "gui/TopDisplay.h"
 #include "gui/Panels.h"
 #include "gui/PresetBar.h"
+#include "gui/Keys.h"
 
 /** GRWL's window. Everything sits on a 1000 x 700 board that scales with the window. */
 class GrwlAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -21,6 +22,8 @@ public:
     void selectModule (int m);
     void applyTheme (int t);
     void setAnalyzerMode (int m) { display.setMode (m); }
+    /** Drops the on-screen keyboard down under the board, or tucks it away. The window grows or shrinks to fit. */
+    void setKeysShown (bool show);
 
 private:
     class Board final : public juce::Component
@@ -66,6 +69,9 @@ private:
     grwl::ui::CorePanel core;
     grwl::ui::MoveLane lane;
     ThemePicker themePicker { *this };
+    grwl::ui::KeysToggle keysToggle;
+    grwl::ui::KeyTray keyTray;
+    bool keysShown = false;
 
     int selected = -1;
     juce::String info, tempoText;

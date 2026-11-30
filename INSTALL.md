@@ -37,7 +37,7 @@ In Logic or GarageBand, GRWL is under **Instruments > AU Instruments > McEastlan
 3. In MONO, overlap two notes in the clip and the 808 glides between them.
 4. Press **PRINT** to bounce the sound into a new layer, switch on **PLAY PRINT**, and the modules mangle the print again.
 
-Pick your **COLOR** at the bottom right and your analyzer at the top right of the display. Both are saved with your set.
+Pick your **COLOR** at the bottom right and your analyzer at the top right of the display. Click **KEYS** at the bottom left for an on-screen keyboard to try sounds with the mouse. All of these are saved with your set.
 
 ## Updating
 

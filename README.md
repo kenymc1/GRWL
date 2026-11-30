@@ -1,0 +1,41 @@
+# GRWL
+
+An 808 sound design synth by McEastland Media Group, in the same family as HITT and CKT. Play it from a MIDI clip and it starts as a clean 808, then the tearout engine tears it up.
+
+- **808:** sine, triangle, square, saw or FM, with a pitch drop, click and a clean sub underneath. 808 DECAY fades each note like a classic 808; HOLD NOTE holds for as long as the MIDI note. MONO glides between overlapping notes; POLY plays up to 8 at once.
+- **GRIT:** three distortion stages (fold, clip, bitcrush, tube, rectify and more), in a row or side by side, with LOW END keeping the sub clean underneath.
+- **TALK:** formant and comb filters that make the bass speak. Drag the TALK PAD to play the vowels.
+- **MOVE:** a wobble you draw in the lane, in time with your track, sent to the vowel, grit, pitch, volume (riddim chop) and comb.
+- **SQUASH:** heavy three-band squashing that drags the detail right up in your face.
+- **PRINT:** bounces the sound into a new layer that plays from your notes, so the whole chain can mangle it again.
+- **MANGLE:** one big knob that pushes every module at once.
+
+## Your look
+
+- **COLOR**, bottom right: Lava Red, Acid Lime or Chrome.
+- **Analyzer**, top right of the display: WAVE (one hit of the 808 with its pitch drop), HEAT (spectrum bars), PRISM (before and after the chain) or WATERFALL (the last few seconds).
+
+Both are saved with your Live set, so each GRWL on each track keeps its own.
+
+VST3 and standalone on Mac and Windows, Audio Unit on Mac. Every control can be automated.
+
+## Presets, snapshots, undo
+
+19 factory presets: Init, a clean 808 bank (Classic Boom, Deep Sub, Short Punchy, Knock, Long Glide, Square Bounce, Distorted Trap, FM Growl 808) and a tearout bank (Gutter Talk, Wobble Mouth, Riddim Chop, Laser Zap, Metal Growl, Screech Pit, Rectified Rage, Yoi Growl, Tearout Stack). Save your own with SAVE, press **ROLL** for a fresh idea, use four snapshots A to D, and UNDO and REDO.
+
+## Building
+
+Needs CMake 3.22+ and a C++20 compiler. JUCE 8.0.10 is downloaded automatically (or pass `-DJUCE_SOURCE_DIR=/path/to/JUCE`).
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+Tests:
+
+- `GrwlDspTests`: the sound engine (pitch drop, glide, every module, PRINT layers, stability at extreme settings).
+- `GrwlHostTest path/to/GRWL.vst3`: loads the VST3 the way a DAW does, plays MIDI, automates it, saves and reloads it with a print, color and analyzer, and opens the screen.
+- `GrwlUiPreview path/to/GRWL.vst3 [seconds] [width] ["Param=0..1" ...] [theme=0..2] [analyzer=0..3] [module=0..5] [print=1]`: opens the screen with a bass line playing.
+
+Installers are built on GitHub Actions: every push runs the Linux build and tests; press **Run workflow** on the Actions tab for the Mac .pkg and Windows .exe. See INSTALL.md for installing.

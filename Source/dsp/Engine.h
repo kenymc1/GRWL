@@ -1,0 +1,116 @@
+#pragma once
+// GRWL - the whole sound engine: MIDI -> 808 voices (or the PRINT) -> GRIT -> TALK -> MOVE -> SQUASH -> master -> output.
+#include <atomic>
+#include <memory>
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_dsp/juce_dsp.h>
+#include "Modules.h"
+
+namespace grwl
+{
+/** A printed sound: mono, recorded at the reference note C2. */
+struct PrintData
+{
+    std::vector<float> samples;
+    double sampleRate = 44100.0;
+    int layers = 0;                       // how many times it has been printed over itself
+    static constexpr int refNote = 36;    // C2
+};
+
+class Engine
+{
+public:
+    static constexpr int kMaxVoices = 8;
+
+    void prepare (double sampleRate, int maxBlock);
+    void reset();
+    void process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, const EngineParams& p, const Transport& t);
+
+    /** Swaps in a new print (message thread). The audio thread picks it up at the start of its next block. */
+    void setPrint (std::shared_ptr<const PrintData> pd);
+    std::shared_ptr<const PrintData> getPrint() const;
+
+    /** Renders one note at C2 offline through the whole chain (up to SQUASH) and returns it. Message thread. */
+    static std::shared_ptr<PrintData> renderPrint (const EngineParams& p, double sampleRate, double bpm,
+                                                   std::shared_ptr<const PrintData> source);
+
+    // ---- read by the screen
+    static constexpr int scopeSize = 16384;
+    std::array<std::atomic<float>, scopeSize> scopePost {}, scopePre {};
+    std::atomic<int> scopePos { 0 };
+    std::atomic<int> hitCount { 0 }, hitPos { 0 };   // a new note (not a slide) started at this scope position
+    std::atomic<float> outPeakCh[2] {};
+    std::atomic<float> moveValue { 0.0f }, movePhase { 0.0f };
+    std::atomic<float> gritLevel { 0.0f }, talkLevel { 0.0f }, squashGr[3] {};
+    std::atomic<float> vowelNow { 0.25f };
+    std::atomic<float> pitchNow { 0.0f };       // the 808's pitch right now, as a MIDI note number
+    std::atomic<float> envNow { 0.0f };
+    std::atomic<int> notesDown { 0 };
+    std::atomic<float> bpm { 120.0f };
+    std::atomic<bool> hostSync { false };
+    std::atomic<float> printPlayhead { -1.0f };  // 0..1 through the print while it plays
+
+    double getSampleRate() const { return sr; }
+
+private:
+    struct Voice
+    {
+        bool active = false, released = false;
+        int note = 36;
+        float vel = 1.0f;
+        float noteNow = 36.0f, noteTarget = 36.0f;   // glide
+        double phase = 0.0, phase2 = 0.0, subPhase = 0.0, modPhase = 0.0;
+        double t = 0.0;                              // seconds since the note started
+        float env = 0.0f, attackFrom = 0.0f;
+        int stage = 0;                               // 0 attack, 1 decay/hold, 2 release
+        double printPos = 0.0;
+        juce::uint32 age = 0;
+        float clickNoise = 0.0f, clickSine = 0.0f;
+        double clickPhase = 0.0;
+        double moveStartQ = 0.0;
+    };
+
+    void noteOn (int note, float vel, const EngineParams& p, double ppqNow);
+    void noteOff (int note, const EngineParams& p);
+    void startVoice (Voice& v, int note, float vel, bool legato, const EngineParams& p, double ppqNow);
+    float renderVoice (Voice& v, const EngineParams& p, float bendSt, float moveSt);
+
+    double sr = 44100.0;
+    int maxBlock = 512;
+    std::array<Voice, kMaxVoices> voices;
+    std::vector<int> held;            // MONO: notes held, oldest first
+    juce::uint32 ageCounter = 0;
+    bool lastStartWasHit = false;
+    float tlDecay = 0.999f, tlRelease = 0.99f, tlGlide = 0.0f;   // per-block envelope and glide coefficients
+    float bend = 0.0f, bendSm = 0.0f;
+    FastRandom rng;
+
+    Splitter clean;
+    std::unique_ptr<juce::dsp::Oversampling<float>> os;
+    std::array<GritStage, kNumStages> grit;
+    std::array<Smoother, kNumStages> driveSm;
+    bool gritWasOn = false;
+    Talk talk;
+    Smoother vowelSm, sizeSm, talkMixSm, combSm;
+    bool talkWasOn = false;
+    Squash squash;
+    Smoother moveSm;
+    double internalPpq = 0.0, lastNoteQ = 0.0;
+    Splitter monoSplit;
+    DelayLine widthDelay;
+    double widthLfo = 0.0;
+    Smoother widthSm, outSm;
+    OnePoleHP dcBlock;
+    bool firstBlock = true;
+
+    // PRINT
+    mutable juce::SpinLock printLock;
+    std::shared_ptr<const PrintData> pendingPrint, printNow;
+
+    // block buffers
+    std::vector<float> dry, low, high, mv, upBuf;
+
+    // offline render tap
+    std::vector<float>* capture = nullptr;
+};
+} // namespace grwl

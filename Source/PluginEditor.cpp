@@ -1,0 +1,301 @@
+#include "PluginEditor.h"
+
+using namespace grwl;
+using namespace grwl::ui;
+
+namespace
+{
+juce::Colour rgb (int r, int g, int b, float a = 1.0f) { return juce::Colour ((juce::uint8) r, (juce::uint8) g, (juce::uint8) b, a); }
+}
+
+GrwlAudioProcessorEditor::GrwlAudioProcessorEditor (GrwlAudioProcessor& p)
+    : AudioProcessorEditor (&p), proc (p),
+      voice (p.apvts, "voice_mode", { "MONO", "POLY" }),
+      glide (p.apvts, "glide", "GLIDE"), bend (p.apvts, "bend", "BEND"), output (p.apvts, "out_gain", "OUTPUT"),
+      presetBar (p), display (p), talkPad (p),
+      tiles (p, [this] (int m) { selectModule (m); }),
+      master (p), core (p), lane (p)
+{
+    lnf.setTheme (p.getTheme());
+    setLookAndFeel (&lnf);
+    board.setLookAndFeel (&lnf);
+    addAndMakeVisible (board);
+
+    for (int m = 0; m < kNumModules; ++m)
+    {
+        editors[(size_t) m] = makeModuleEditor (p, m);
+        board.addChildComponent (*editors[(size_t) m]);
+        editors[(size_t) m]->setBounds (16, 304, 684, 216);
+    }
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &voice, &glide, &bend, &output, &presetBar, &display, &talkPad,
+                                                                         &tiles, &master, &core, &lane, &themePicker })
+        board.addAndMakeVisible (c);
+
+    voice.gap = 4; voice.setFontSize (11.0f);
+    for (auto* k : { &glide, &bend, &output })
+    {
+        k->titleSize = 8.0f; k->valueSize = 10.0f; k->brightValue = true; k->titleH = 14; k->valueH = 14;
+    }
+    bend.grey().noGlow();
+    output.grey().noGlow();
+    bend.format = [] (float v) { return juce::String (juce::CharPointer_UTF8 ("\xc2\xb1")) + juce::String (juce::roundToInt (v)); };
+
+    voice.setBounds (474, 26, 142, 26);
+    glide.setBounds (774, 10, 52, 56);
+    bend.setBounds (834, 10, 52, 56);
+    output.setBounds (918, 10, 52, 56);
+    presetBar.setBounds (16, 82, 968, 24);
+    display.setBounds (16, 114, 684, 118);
+    talkPad.setBounds (708, 114, 276, 118);
+    tiles.setBounds (16, 240, 968, 56);
+    master.setBounds (708, 304, 276, 216);
+    core.setBounds (16, 528, 432, 100);
+    lane.setBounds (456, 528, 528, 100);
+    themePicker.setBounds (880, 664, 104, 24);
+
+    selectModule (p.getSelectedModule());
+
+    setResizable (true, true);
+    setResizeLimits (designW * 6 / 10, designH * 6 / 10, designW * 2, designH * 2);
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) designW / designH);
+    setSize (designW, designH);
+    startTimerHz (30);
+}
+
+GrwlAudioProcessorEditor::~GrwlAudioProcessorEditor()
+{
+    stopTimer();
+    board.setLookAndFeel (nullptr);
+    setLookAndFeel (nullptr);
+}
+
+void GrwlAudioProcessorEditor::resized()
+{
+    board.setBounds (0, 0, designW, designH);
+    board.setTransform (juce::AffineTransform::scale ((float) getWidth() / designW, (float) getHeight() / designH));
+}
+
+void GrwlAudioProcessorEditor::paint (juce::Graphics& g) { g.fillAll (col::bg); }
+
+void GrwlAudioProcessorEditor::selectModule (int m)
+{
+    m = juce::jlimit (0, (int) kNumModules - 1, m);
+    if (m == selected) return;
+    selected = m;
+    proc.setSelectedModule (m);
+    for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (i == m);
+    tiles.setSelected (m);
+}
+
+void GrwlAudioProcessorEditor::applyTheme (int t)
+{
+    t = juce::jlimit (0, col::numThemes - 1, t);
+    if (proc.getTheme() != t) proc.setTheme (t);
+    if (lnf.getThemeIndex() == t) return;
+    lnf.setTheme (t);
+    board.repaint();
+}
+
+juce::String GrwlAudioProcessorEditor::hoverText() const
+{
+    auto* c = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
+    if (c == nullptr || ! board.isParentOf (c)) return {};
+    for (; c != nullptr && c != &board; c = c->getParentComponent())
+        if (auto* t = dynamic_cast<juce::TooltipClient*> (c))
+        {
+            auto s = t->getTooltip();
+            if (s.isNotEmpty()) return s;
+        }
+    return {};
+}
+
+void GrwlAudioProcessorEditor::timerCallback()
+{
+    // the session may have been restored while the window is open
+    if (proc.getTheme() != lnf.getThemeIndex()) applyTheme (proc.getTheme());
+    if (proc.getAnalyzer() != display.getMode()) display.setMode (proc.getAnalyzer());
+    if (proc.getSelectedModule() != selected) selectModule (proc.getSelectedModule());
+
+    presetBar.refresh();
+    display.update();
+    talkPad.update();
+    tiles.update();
+    master.update();
+    lane.update();
+    if (auto& ed = editors[(size_t) selected]) ed->update();
+
+    auto& e = proc.getEngine();
+    const juce::String t1 = juce::String (e.bpm.load(), 1);
+    const bool sync = e.hostSync.load();
+    auto i = hoverText();
+    if (i.isEmpty())
+        i = "Play GRWL from a MIDI clip. PRINT bounces the sound into a new layer so you can mangle it again. Hover over anything to learn what it does.";
+    if (t1 != tempoText || sync != tempoSync || i != info)
+    {
+        tempoText = t1; tempoSync = sync; info = i;
+        board.repaint (juce::Rectangle<int> (630, 4, 114, 56));
+        board.repaint (juce::Rectangle<int> (16, 636, 968, 24));
+    }
+}
+
+//==============================================================================
+void GrwlAudioProcessorEditor::paintLogo (juce::Graphics& g)
+{
+    const auto& t = lnf.theme();
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (LnF::inter (W::displayBlack, 54.0f, 0.5f), "GRWL", 0.0f, 0.0f);
+    juce::Path text;
+    ga.createPath (text);
+    const auto b = text.getBounds();
+    text.applyTransform (juce::AffineTransform::translation (-b.getX(), -b.getY())
+                            .sheared (-0.2f, 0.0f)
+                            .translated (36.0f, 14.0f));
+    const auto tb = text.getBounds();
+
+    for (int i = 4; i > 0; --i)
+    {
+        g.setColour (t.acc.withAlpha (0.06f));
+        g.strokePath (text, juce::PathStrokeType ((float) i * 3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    juce::ColourGradient tg (t.hi, 0.0f, tb.getY(), t.lo, 0.0f, tb.getBottom(), false);
+    tg.addColour (0.5, t.acc);
+    g.setGradientFill (tg);
+    g.fillPath (text);
+
+    // a torn, growling wave slicing under the name
+    const float x0 = 22.0f, x1 = tb.getRight() + 12.0f;
+    juce::Path wave;
+    for (int i = 0; i <= 160; ++i)
+    {
+        const float x = x0 + (x1 - x0) * (float) i / 160.0f;
+        const float env = std::exp (-((x - x0) / (x1 - x0)) * 1.2f);
+        const float s = std::sin (x * 0.55f);
+        const float y = 68.0f + 5.5f * env * (s >= 0.0f ? 1.0f : -1.0f) * std::pow (std::abs (s), 0.3f);
+        if (i == 0) wave.startNewSubPath (x, y); else wave.lineTo (x, y);
+    }
+    strokeGlow (g, wave, t.acc, 1.6f, 0.9f);
+}
+
+void GrwlAudioProcessorEditor::paintBoard (juce::Graphics& g)
+{
+    const auto& t = lnf.theme();
+    const float W_ = (float) designW;
+    g.fillAll (col::bg);
+    {
+        juce::ColourGradient glow (t.deep.withAlpha (0.5f), 140.0f, 30.0f, col::bg.withAlpha (0.0f), 140.0f, 240.0f, true);
+        g.setGradientFill (glow);
+        g.fillRect (0.0f, 0.0f, 520.0f, 200.0f);
+    }
+    paintLogo (g);
+
+    // tagline
+    const float tx = 238.0f;
+    text (g, tx, 22.0f, "808 BASS SYNTH", col::text, 13.0f, W::bold, -1, 2.4f);
+    g.setColour (t.dim (0.55f));
+    g.fillRect (tx, 44.0f, 180.0f, 1.0f);
+    {
+        juce::Path d;
+        d.addQuadrilateral (tx + 90.0f, 40.5f, tx + 93.5f, 44.0f, tx + 90.0f, 47.5f, tx + 86.5f, 44.0f);
+        g.setColour (t.acc); g.fillPath (d);
+    }
+    text (g, tx + 1.0f, 52.0f, "+ TEAROUT ENGINE", t.acc, 13.0f, W::bold, -1, 2.4f);
+
+    // voice switch
+    drawPanel (g, { 470.0f, 22.0f, 150.0f, 34.0f }, rgb (22, 22, 28), col::edge2, 6.0f);
+    text (g, 479.0f, 9.0f, "VOICE", col::muted, 7.5f, W::bold, -1, 0.8f);
+
+    // tempo
+    drawPanel (g, { 634.0f, 22.0f, 106.0f, 34.0f }, rgb (22, 22, 28), tempoSync ? t.dim (0.45f) : col::edge2, 6.0f);
+    text (g, 643.0f, 9.0f, tempoSync ? "SYNC TO HOST" : "INTERNAL", col::muted, 7.5f, W::bold, -1, 0.8f);
+    const float bx = text (g, 645.0f, 27.0f, tempoText, col::text, 15.0f, W::extraBold);
+    text (g, bx + 5.0f, 33.0f, "BPM", col::muted, 8.0f, W::bold);
+    g.setColour (tempoSync ? t.acc : col::faint);
+    g.fillEllipse (728.0f, 36.0f, 6.0f, 6.0f);
+
+    // header divider
+    juce::ColourGradient line (col::edge, 16.0f, 76.0f, col::edge, W_ - 16.0f, 76.0f, false);
+    line.addColour (0.3, t.dim (0.5f));
+    g.setGradientFill (line);
+    g.fillRect (16.0f, 76.0f, W_ - 32.0f, 1.0f);
+
+    // info bar
+    {
+        const juce::Rectangle<float> r (16.0f, 636.0f, 968.0f, 24.0f);
+        g.setColour (rgb (26, 26, 30));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (t.acc);
+        g.fillEllipse (28.0f, 645.0f, 6.0f, 6.0f);
+        g.setColour (rgb (190, 190, 200));
+        g.setFont (LnF::inter (W::regular, 9.0f));
+        g.drawFittedText (info, r.withTrimmedLeft (26.0f).withTrimmedRight (12.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+    }
+
+    // footer: the company, bottom centre
+    {
+        const float fy = 680.0f;
+        const auto f1 = LnF::inter (W::extraBold, 10.5f, 1.6f), f2 = LnF::inter (W::medium, 10.5f, 1.6f);
+        const float w1 = juce::GlyphArrangement::getStringWidth (f1, "McEASTLAND"), w2 = juce::GlyphArrangement::getStringWidth (f2, "MEDIA GROUP");
+        const float tw = w1 + 8.0f + w2, lx = 500.0f - tw * 0.5f, rx = 500.0f + tw * 0.5f;
+        for (auto [xa, xb, xc] : { std::tuple { lx - 150.0f, lx - 14.0f, lx - 56.0f }, std::tuple { rx + 14.0f, rx + 150.0f, rx + 56.0f } })
+        {
+            g.setColour (col::edge.interpolatedWith (t.acc, 0.3f));
+            g.fillRect (xa, fy, xb - xa, 1.0f);
+            juce::Path d;
+            d.addQuadrilateral (xc, fy - 3.0f, xc + 3.5f, fy + 0.5f, xc, fy + 4.0f, xc - 3.5f, fy + 0.5f);
+            g.setColour (t.acc); g.fillPath (d);
+        }
+        text (g, lx, 673.0f, "McEASTLAND", t.acc, 10.5f, W::extraBold, -1, 1.6f);
+        text (g, lx + w1 + 8.0f, 673.5f, "MEDIA GROUP", rgb (190, 190, 200), 10.5f, W::medium, -1, 1.6f);
+    }
+}
+
+//==============================================================================
+int GrwlAudioProcessorEditor::ThemePicker::hit (juce::Point<float> p) const
+{
+    for (int i = 0; i < col::numThemes; ++i)
+    {
+        const juce::Point<float> c ((float) getWidth() - 10.0f - (float) (col::numThemes - 1 - i) * 18.0f, (float) getHeight() * 0.5f);
+        if (p.getDistanceFrom (c) < 8.5f) return i;
+    }
+    return -1;
+}
+
+void GrwlAudioProcessorEditor::ThemePicker::paint (juce::Graphics& g)
+{
+    const int cur = ed.lnf.getThemeIndex();
+    const float cy = (float) getHeight() * 0.5f;
+    const float firstX = (float) getWidth() - 10.0f - (float) (col::numThemes - 1) * 18.0f;
+    text (g, firstX - 12.0f, cy - 4.5f, "COLOR", col::muted, 7.0f, W::bold, 1, 0.8f);
+    for (int i = 0; i < col::numThemes; ++i)
+    {
+        const auto& t = col::theme (i);
+        const float cx = firstX + (float) i * 18.0f;
+        if (i == cur)
+        {
+            g.setColour (t.acc.withAlpha (0.25f)); g.fillEllipse (cx - 9.0f, cy - 9.0f, 18.0f, 18.0f);
+        }
+        juce::ColourGradient gr (t.hi, cx, cy - 5.0f, t.lo, cx, cy + 5.0f, false);
+        g.setGradientFill (gr);
+        g.fillEllipse (cx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
+        g.setColour (i == cur ? juce::Colours::white : (i == hover ? col::label : col::edge2));
+        g.drawEllipse (cx - 6.5f, cy - 6.5f, 13.0f, 13.0f, i == cur ? 1.4f : 1.0f);
+    }
+}
+
+void GrwlAudioProcessorEditor::ThemePicker::mouseUp (const juce::MouseEvent& e)
+{
+    const int h = hit (e.position);
+    if (h >= 0) ed.applyTheme (h);
+}
+
+void GrwlAudioProcessorEditor::ThemePicker::mouseMove (const juce::MouseEvent& e)
+{
+    const int h = hit (e.position);
+    if (h != hover) { hover = h; repaint(); }
+}
+
+juce::String GrwlAudioProcessorEditor::ThemePicker::getTooltip()
+{
+    const int h = hover >= 0 ? hover : ed.lnf.getThemeIndex();
+    return juce::String ("COLOR: ") + col::theme (h).name + ". Click a swatch to change GRWL's colors. It is saved with your session.";
+}

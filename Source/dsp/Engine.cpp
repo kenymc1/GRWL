@@ -1,0 +1,535 @@
+#include "Engine.h"
+
+namespace grwl
+{
+namespace
+{
+constexpr int kChunk = 256;
+inline float noteHz (float note) noexcept { return 440.0f * std::pow (2.0f, (note - 69.0f) / 12.0f); }
+inline float decayCoeff (float ms, double sr) noexcept   // falls by 60 dB over ms
+{
+    return (float) std::exp (std::log (0.001) / std::max (1.0, 0.001 * (double) ms * sr));
+}
+inline float softClip (float x) noexcept
+{
+    const float a = std::abs (x);
+    if (a < 0.7f) return x;
+    return (x < 0.0f ? -1.0f : 1.0f) * (0.7f + 0.29f * std::tanh ((a - 0.7f) / 0.29f));
+}
+} // namespace
+
+void Engine::prepare (double sampleRate, int maxBlockSize)
+{
+    sr = sampleRate;
+    maxBlock = std::max (32, maxBlockSize);
+    clean.prepare (sr);
+    os = std::make_unique<juce::dsp::Oversampling<float>> (1, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, false, false);
+    os->initProcessing ((size_t) kChunk);
+    for (auto& g : grit) g.prepare (sr * 2.0);
+    for (auto& d : driveSm) d.prepare (sr * 2.0, 20.0f);
+    talk.prepare (sr);
+    vowelSm.prepare (sr, 25.0f); sizeSm.prepare (sr, 25.0f); talkMixSm.prepare (sr, 20.0f); combSm.prepare (sr, 20.0f);
+    squash.prepare (sr);
+    moveSm.prepare (sr, 1.5f);
+    monoSplit.prepare (sr);
+    widthDelay.prepare ((int) (sr * 0.03));
+    widthSm.prepare (sr, 30.0f); outSm.prepare (sr, 20.0f);
+    dcBlock.setCutoff (sr, 8.0);
+    dry.assign (kChunk, 0.0f); low.assign (kChunk, 0.0f); high.assign (kChunk, 0.0f); mv.assign (kChunk, 0.0f);
+    upBuf.assign (kChunk, 0.0f);   // the 808's pitch per sample, for the comb
+    reset();
+}
+
+void Engine::reset()
+{
+    for (auto& v : voices) v = Voice();
+    held.clear();
+    bend = bendSm = 0.0f;
+    clean.reset();
+    if (os) os->reset();
+    for (auto& g : grit) g.reset();
+    talk.reset(); squash.reset();
+    monoSplit.reset(); widthDelay.reset(); dcBlock.reset();
+    internalPpq = 0.0;
+    firstBlock = true;
+    gritWasOn = talkWasOn = false;
+    notesDown = 0;
+}
+
+void Engine::setPrint (std::shared_ptr<const PrintData> pd)
+{
+    const juce::SpinLock::ScopedLockType l (printLock);
+    pendingPrint = std::move (pd);
+}
+
+std::shared_ptr<const PrintData> Engine::getPrint() const
+{
+    const juce::SpinLock::ScopedLockType l (printLock);
+    return pendingPrint;
+}
+
+//==============================================================================
+void Engine::startVoice (Voice& v, int note, float vel, bool legato, const EngineParams& p, double ppqNow)
+{
+    const bool wasSounding = v.active;
+    v.active = true;
+    v.released = false;
+    v.note = note;
+    v.noteTarget = (float) note;
+    if (legato)
+    {
+        if (p.glideMs < 0.5f) v.noteNow = (float) note;
+        return;   // a slide: no new hit, no new pitch drop
+    }
+    v.vel = vel;
+    v.noteNow = (float) note;
+    v.t = 0.0;
+    v.stage = 0;
+    v.attackFrom = wasSounding ? v.env : 0.0f;
+    if (! wasSounding || v.env < 0.05f) { v.phase = v.phase2 = v.subPhase = v.modPhase = 0.0; v.env = 0.0f; v.attackFrom = 0.0f; }
+    v.printPos = 0.0;
+    v.clickPhase = 0.0;
+    v.age = ++ageCounter;
+    v.moveStartQ = ppqNow;
+}
+
+void Engine::noteOn (int note, float vel, const EngineParams& p, double ppqNow)
+{
+    if (! p.poly)
+    {
+        auto& v = voices[0];
+        const bool legato = ! held.empty() && v.active && ! v.released;
+        held.erase (std::remove (held.begin(), held.end(), note), held.end());
+        held.push_back (note);
+        if (! legato) lastNoteQ = ppqNow;
+        lastStartWasHit = ! legato;
+        startVoice (v, note, vel, legato, p, ppqNow);
+        for (int i = 1; i < kMaxVoices; ++i) if (voices[(size_t) i].active) { voices[(size_t) i].stage = 2; voices[(size_t) i].released = true; }
+        return;
+    }
+    lastNoteQ = ppqNow;
+    lastStartWasHit = true;
+    Voice* pick = nullptr;
+    for (auto& v : voices) if (v.active && v.note == note) { pick = &v; break; }
+    if (pick == nullptr) for (auto& v : voices) if (! v.active) { pick = &v; break; }
+    if (pick == nullptr)
+    {
+        pick = &voices[0];
+        for (auto& v : voices) if (v.age < pick->age) pick = &v;
+    }
+    startVoice (*pick, note, vel, false, p, ppqNow);
+}
+
+void Engine::noteOff (int note, const EngineParams& p)
+{
+    if (! p.poly)
+    {
+        held.erase (std::remove (held.begin(), held.end(), note), held.end());
+        auto& v = voices[0];
+        if (v.active && ! v.released && v.note == note)
+        {
+            if (! held.empty()) { v.note = held.back(); v.noteTarget = (float) v.note; if (p.glideMs < 0.5f) v.noteNow = v.noteTarget; }
+            else { v.stage = 2; v.released = true; }
+        }
+        return;
+    }
+    for (auto& v : voices)
+        if (v.active && ! v.released && v.note == note) { v.stage = 2; v.released = true; }
+}
+
+float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float moveSt)
+{
+    if (std::abs (v.noteNow - v.noteTarget) > 0.0f)
+    {
+        v.noteNow = v.noteTarget + tlGlide * (v.noteNow - v.noteTarget);
+        if (std::abs (v.noteNow - v.noteTarget) < 0.001f) v.noteNow = v.noteTarget;
+    }
+    const PrintData* pd = (p.printOn && printNow != nullptr && printNow->samples.size() > 64) ? printNow.get() : nullptr;
+    const float tau = std::max (0.0005f, p.dropMs * 0.001f / 3.0f);
+    const float dropEnv = std::exp (-(float) v.t / tau);
+    const float semis = v.noteNow + p.tuneSt + bendSt + moveSt + (pd != nullptr ? 0.0f : p.dropSt * dropEnv);
+    const float hz = noteHz (semis);
+
+    // amp envelope
+    switch (v.stage)
+    {
+        case 0:
+        {
+            const float atk = std::max (0.0002f, p.attackMs * 0.001f);
+            const float k = std::min (1.0f, (float) v.t / atk);
+            v.env = v.attackFrom + (1.0f - v.attackFrom) * k;
+            if (k >= 1.0f) v.stage = 1;
+            break;
+        }
+        case 1:
+            if (! p.holdNote && pd == nullptr) v.env *= tlDecay;
+            break;
+        default:
+            v.env *= tlRelease;
+            break;
+    }
+    if (v.env < 1.0e-4f && v.stage != 0) { v.active = false; v.env = 0.0f; return 0.0f; }
+
+    float out = 0.0f;
+    const double dt = hz / sr;
+    if (pd != nullptr)
+    {
+        const auto& s = pd->samples;
+        const double len = (double) s.size();
+        const double xf = std::min (len * 0.25, pd->sampleRate * 0.02);
+        auto read = [&] (double pos)
+        {
+            const int i = (int) pos;
+            const float f = (float) (pos - i);
+            const float a = s[(size_t) std::clamp (i, 0, (int) len - 1)], b = s[(size_t) std::clamp (i + 1, 0, (int) len - 1)];
+            return a + (b - a) * f;
+        };
+        if (v.printPos >= len - 1.0 && ! p.printLoop) { v.active = false; v.env = 0.0f; return 0.0f; }
+        if (p.printLoop && v.printPos >= len - xf)
+        {
+            const float w = (float) ((v.printPos - (len - xf)) / xf);
+            out = read (v.printPos) * (1.0f - w) + read (v.printPos - (len - xf)) * w;
+        }
+        else out = read (v.printPos);
+        v.printPos += (double) (hz / noteHz ((float) PrintData::refNote)) * pd->sampleRate / sr;
+        if (p.printLoop && v.printPos >= len) v.printPos -= (len - xf);
+        out *= v.env;
+    }
+    else
+    {
+        float osc = 0.0f;
+        const float sh = p.shape;
+        switch (p.wave)
+        {
+            case 1: // triangle
+            {
+                const float tri = 1.0f - 4.0f * std::abs ((float) v.phase - 0.5f);
+                const float g = 1.0f + sh * 5.0f;
+                osc = std::tanh (tri * g) / std::tanh (g);
+                break;
+            }
+            case 2: // square with pulse width
+            {
+                const double pw = 0.5 - sh * 0.42;
+                float y = v.phase < pw ? 1.0f : -1.0f;
+                const double ddt = std::clamp (dt, 1.0e-6, 0.45);
+                y += BlepSaw::blep (v.phase, ddt);
+                double t2 = v.phase + (1.0 - pw); if (t2 >= 1.0) t2 -= 1.0;
+                y -= BlepSaw::blep (t2, ddt);
+                osc = y * 0.7f;
+                break;
+            }
+            case 3: // saw, with a detuned second saw
+            {
+                const double ddt = std::clamp (dt, 1.0e-6, 0.45);
+                const float s1 = (float) (2.0 * v.phase - 1.0) - BlepSaw::blep (v.phase, ddt);
+                const double dt2 = ddt * std::pow (2.0, (0.04 + sh * 0.3) / 12.0);
+                const float s2 = (float) (2.0 * v.phase2 - 1.0) - BlepSaw::blep (v.phase2, dt2);
+                v.phase2 += dt2; if (v.phase2 >= 1.0) v.phase2 -= 1.0;
+                osc = (s1 + sh * s2) / (1.0f + sh) * 0.75f;
+                break;
+            }
+            case 4: // FM: the depth falls with the pitch drop
+            {
+                const float index = sh * 7.0f * (0.25f + 0.75f * dropEnv) + 0.3f;
+                const float m = std::sin (kTwoPi * (float) v.modPhase);
+                v.modPhase += dt; if (v.modPhase >= 1.0) v.modPhase -= 1.0;
+                osc = std::sin (kTwoPi * (float) v.phase + index * m);
+                break;
+            }
+            default: // sine
+            {
+                const float s = std::sin (kTwoPi * (float) v.phase);
+                if (sh > 0.001f) { const float g = 1.0f + sh * 5.0f; osc = std::tanh (s * g) / std::tanh (g); }
+                else osc = s;
+                break;
+            }
+        }
+        v.phase += dt; if (v.phase >= 1.0) v.phase -= 1.0;
+
+        float sub = 0.0f;
+        if (p.sub > 0.001f)
+        {
+            sub = std::sin (kTwoPi * (float) v.subPhase) * p.sub * 0.8f;
+            v.subPhase += p.subDown ? dt * 0.5 : dt; if (v.subPhase >= 1.0) v.subPhase -= 1.0;
+        }
+
+        float click = 0.0f;
+        if (p.click > 0.001f && v.t < 0.03)
+        {
+            const float tt = (float) v.t;
+            click = (rng.nextBipolar() * std::exp (-tt / 0.0006f) * 0.6f
+                     + std::sin (kTwoPi * (float) v.clickPhase) * std::exp (-tt / 0.0035f)) * p.click * 0.7f;
+            v.clickPhase += 1200.0 / sr;
+        }
+        out = (osc * 0.8f + sub) * v.env + click * std::min (1.0f, v.env * 4.0f + 0.2f);
+    }
+    v.t += 1.0 / sr;
+    return out * (0.45f + 0.55f * v.vel);
+}
+
+//==============================================================================
+void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, const EngineParams& p, const Transport& t)
+{
+    const int n = buffer.getNumSamples();
+    const int numCh = std::min (2, buffer.getNumChannels());
+    if (numCh == 0 || n == 0) return;
+    float* L = buffer.getWritePointer (0);
+    float* R = numCh > 1 ? buffer.getWritePointer (1) : nullptr;
+
+    {   // a new print waiting?
+        const juce::SpinLock::ScopedTryLockType l (printLock);
+        if (l.isLocked() && pendingPrint != printNow) printNow = pendingPrint;
+    }
+
+    // ---- tempo and song position
+    const double tempo = std::clamp (t.bpm > 1.0 ? t.bpm : 120.0, 30.0, 300.0);
+    const double qPerSample = tempo / (60.0 * sr);
+    const bool synced = t.hasHost && t.playing;
+    const double ppq0 = synced ? t.ppq : internalPpq;
+    internalPpq = ppq0 + n * qPerSample;
+    bpm = (float) tempo; hostSync = synced;
+
+    // ---- block settings
+    const float m2 = clampf (p.mangle * 2.0f, 0.0f, 2.0f);       // 1 = as set
+    const float modScale = p.moveOn ? m2 : 0.0f;
+    const float mixScale = std::min (1.0f, m2);
+    tlDecay = decayCoeff (p.decayMs, sr);
+    tlRelease = decayCoeff (p.releaseMs, sr);
+    tlGlide = timeToCoeff (std::max (0.5f, p.glideMs / 3.0f), sr);
+    for (int k = 0; k < kNumStages; ++k) driveSm[(size_t) k].setTarget (p.gritDrive[(size_t) k] * m2);
+    vowelSm.setTarget (p.vowel); sizeSm.setTarget (p.sizeSt); talkMixSm.setTarget (p.talkMix * mixScale);
+    widthSm.setTarget (p.width); outSm.setTarget (dbToGain (p.outDb));
+    if (firstBlock)
+    {
+        for (int k = 0; k < kNumStages; ++k) driveSm[(size_t) k].reset (p.gritDrive[(size_t) k] * m2);
+        vowelSm.reset (p.vowel); sizeSm.reset (p.sizeSt); talkMixSm.reset (p.talkMix * mixScale);
+        widthSm.reset (p.width); outSm.reset (dbToGain (p.outDb));
+        firstBlock = false;
+    }
+    const bool gritActive = p.gritOn && m2 > 0.0f;
+    const bool talkActive = p.talkOn && m2 > 0.0f;
+    const bool useClean = (gritActive || talkActive) && p.cleanHz > 0.5f;
+    if (useClean) clean.setFreq (p.cleanHz);
+    if (gritActive && ! gritWasOn) { os->reset(); for (auto& g : grit) g.reset(); clean.reset(); }
+    if (talkActive && ! talkWasOn) { talk.reset(); clean.reset(); }
+    gritWasOn = gritActive; talkWasOn = talkActive;
+    const double rateQ = moveRateQuarters (p.moveRate);
+    const float sqAmt = p.squashOn ? clampf (p.squashAmt * std::min (m2, 1.6f), 0.0f, 1.0f) : 0.0f;
+    const float bandGain[3] = { dbToGain (p.bandDb[0]), dbToGain (p.bandDb[1]), dbToGain (p.bandDb[2]) };
+    squash.setTime (p.squashTime);
+    monoSplit.setFreq (std::max (20.0f, p.monoBelow));
+    const float talkReso = clampf (p.reso + std::max (0.0f, m2 - 1.0f) * 0.35f, 0.0f, 1.0f);
+
+    auto midiIt = midi.cbegin();
+    const auto midiEnd = midi.cend();
+    float pkL = 0.0f, pkR = 0.0f, gritAcc = 0.0f, talkAcc = 0.0f;
+    float lastPitch = pitchNow.load (std::memory_order_relaxed);
+    float* pitchArr = upBuf.data();
+
+    for (int start = 0; start < n; start += kChunk)
+    {
+        const int len = std::min (kChunk, n - start);
+
+        // ---- voices and MOVE
+        for (int i = 0; i < len; ++i)
+        {
+            const int idx = start + i;
+            const double q = ppq0 + idx * qPerSample;
+            for (; midiIt != midiEnd && (*midiIt).samplePosition <= idx; ++midiIt)
+            {
+                const auto msg = (*midiIt).getMessage();
+                if (msg.isNoteOn())
+                {
+                    noteOn (msg.getNoteNumber(), msg.getFloatVelocity(), p, q);
+                    if (lastStartWasHit && capture == nullptr)
+                    {
+                        hitPos = (scopePos.load (std::memory_order_relaxed) + i) & (scopeSize - 1);
+                        ++hitCount;
+                    }
+                }
+                else if (msg.isNoteOff()) noteOff (msg.getNoteNumber(), p);
+                else if (msg.isPitchWheel()) bend = (float) (msg.getPitchWheelValue() - 8192) / 8192.0f;
+                else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+                {
+                    held.clear();
+                    for (auto& v : voices) if (v.active) { v.stage = 2; v.released = true; }
+                }
+            }
+            const double ph = wrap01 ((p.moveEachNote ? q - lastNoteQ : q) / rateQ);
+            moveSm.setTarget (moveCurve (p.points, p.moveShape, ph));
+            const float m = moveSm.next();
+            mv[(size_t) i] = m;
+            if (i == 0 && start == 0) { movePhase = (float) ph; moveValue = m; }
+            bendSm += (bend - bendSm) * 0.002f;
+            const float moveSt = p.toPitch * m * modScale;
+            float sum = 0.0f;
+            const Voice* newest = nullptr;
+            for (auto& v : voices)
+                if (v.active)
+                {
+                    sum += renderVoice (v, p, bendSm * (float) p.bendRange, moveSt);
+                    if (v.active && (newest == nullptr || v.age > newest->age)) newest = &v;
+                }
+            if (newest != nullptr) lastPitch = newest->noteNow + p.tuneSt + bendSm * (float) p.bendRange + moveSt
+                                              + (p.printOn ? 0.0f : p.dropSt * std::exp (-(float) newest->t / std::max (0.0005f, p.dropMs * 0.001f / 3.0f)));
+            pitchArr[i] = lastPitch;
+            dry[(size_t) i] = sum;
+        }
+
+        // ---- clean low end split
+        for (int i = 0; i < len; ++i)
+        {
+            if (useClean) clean.process (dry[(size_t) i], low[(size_t) i], high[(size_t) i]);
+            else { low[(size_t) i] = 0.0f; high[(size_t) i] = dry[(size_t) i]; }
+        }
+
+        // ---- GRIT, oversampled 2x
+        if (gritActive)
+        {
+            float* chans[1] = { high.data() };
+            juce::dsp::AudioBlock<float> block (chans, 1, (size_t) len);
+            auto up = os->processSamplesUp (block);
+            float* u = up.getChannelPointer (0);
+            const int upN = (int) up.getNumSamples();
+            for (int j = 0; j < upN; ++j)
+            {
+                const float mj = mv[(size_t) std::min (len - 1, j / 2)];
+                float x = u[j];
+                const float in = x;
+                if (! p.gritParallel)
+                {
+                    for (int k = 0; k < kNumStages; ++k)
+                    {
+                        const float d = driveSm[(size_t) k].next() + p.toGrit * mj * modScale;
+                        const int type = p.gritType[(size_t) k];
+                        if (type == 0) continue;
+                        const float y = grit[(size_t) k].process (type, x, d, p.gritTone[(size_t) k], p.gritBias[(size_t) k]);
+                        x += (y - x) * p.gritMix[(size_t) k] * mixScale;
+                    }
+                }
+                else
+                {
+                    float acc = 0.0f; int cnt = 0;
+                    for (int k = 0; k < kNumStages; ++k)
+                    {
+                        const float d = driveSm[(size_t) k].next() + p.toGrit * mj * modScale;
+                        const int type = p.gritType[(size_t) k];
+                        if (type == 0) continue;
+                        const float y = grit[(size_t) k].process (type, in, d, p.gritTone[(size_t) k], p.gritBias[(size_t) k]);
+                        acc += in + (y - in) * p.gritMix[(size_t) k] * mixScale;
+                        ++cnt;
+                    }
+                    if (cnt > 0) x = acc / (float) cnt;
+                }
+                gritAcc = std::max (gritAcc, std::abs (x - in));
+                u[j] = x;
+            }
+            os->processSamplesDown (block);
+        }
+
+        // ---- TALK
+        if (talkActive)
+        {
+            for (int i = 0; i < len; ++i)
+            {
+                const float m = mv[(size_t) i];
+                const float vw = clampf (vowelSm.next() + p.toVowel * m * modScale, 0.0f, 1.0f);
+                const float combNote = pitchArr[i] + p.combSt + p.toComb * m * modScale;
+                const float x = high[(size_t) i];
+                const float y = talk.process (x, p.talkMode, vw, sizeSm.next(), talkReso, noteHz (combNote), p.combFb);
+                const float mix = talkMixSm.next();
+                high[(size_t) i] = x + (y - x) * mix;
+                talkAcc = std::max (talkAcc, std::abs (y) * mix);
+                if (i == len - 1) vowelNow = vw;
+            }
+        }
+        else vowelNow = clampf (p.vowel + (p.moveOn ? p.toVowel * mv[(size_t) (len - 1)] * modScale : 0.0f), 0.0f, 1.0f);
+
+        // ---- back together, MOVE's volume chop, SQUASH, master
+        for (int i = 0; i < len; ++i)
+        {
+            float y = low[(size_t) i] + high[(size_t) i];
+            if (p.moveOn && p.toVol > 0.0f)
+                y *= std::max (0.0f, 1.0f - std::min (1.0f, p.toVol * modScale) * (1.0f - mv[(size_t) i]));
+            if (p.squashOn) y = squash.process (y, sqAmt, p.squashUp, bandGain);
+            if (! std::isfinite (y)) { y = 0.0f; reset(); }
+            if (capture != nullptr) capture->push_back (y);
+
+            y = dcBlock.process (y, 0);
+            float lo, hi;
+            monoSplit.process (y, lo, hi);
+            if (p.monoBelow < 1.0f) { lo = 0.0f; hi = y; }
+            widthDelay.write (hi, 0.0f);
+            widthDelay.advance();
+            widthLfo += 0.31 / sr; if (widthLfo >= 1.0) widthLfo -= 1.0;
+            const float dly = (float) ((0.006 + 0.0018 * std::sin (6.2831853 * widthLfo)) * sr);
+            const float side = widthSm.next() * 0.7f * widthDelay.read (0, dly);
+            const float g = outSm.next();
+            float l = (y + side) * g, r = (y - side) * g;
+            if (p.clip == 1) { l = softClip (l); r = softClip (r); }
+            else if (p.clip == 2) { l = clampf (l, -0.99f, 0.99f); r = clampf (r, -0.99f, 0.99f); }
+            const int idx = start + i;
+            if (R != nullptr) { L[idx] = l; R[idx] = r; }
+            else L[idx] = 0.5f * (l + r);
+            pkL = std::max (pkL, std::abs (l)); pkR = std::max (pkR, std::abs (r));
+
+            const int sp = scopePos.load (std::memory_order_relaxed);
+            scopePost[(size_t) sp].store (0.5f * (l + r), std::memory_order_relaxed);
+            scopePre[(size_t) sp].store (dry[(size_t) i], std::memory_order_relaxed);
+            scopePos.store ((sp + 1) & (scopeSize - 1), std::memory_order_release);
+        }
+    }
+
+    // ---- for the screen
+    outPeakCh[0] = std::max (outPeakCh[0].load(), pkL);
+    outPeakCh[1] = std::max (outPeakCh[1].load(), pkR);
+    gritLevel = std::max (gritLevel.load(), std::min (1.0f, gritAcc));
+    talkLevel = std::max (talkLevel.load(), std::min (1.0f, talkAcc));
+    for (int b = 0; b < 3; ++b) squashGr[b] = p.squashOn ? squash.grDb[b] : 0.0f;
+    pitchNow = lastPitch;
+    float e = 0.0f; int down = 0; float playPos = -1.0f;
+    for (auto& v : voices)
+        if (v.active)
+        {
+            e = std::max (e, v.env);
+            if (! v.released) ++down;
+            if (p.printOn && printNow != nullptr && ! printNow->samples.empty())
+                playPos = (float) (v.printPos / (double) printNow->samples.size());
+        }
+    envNow = e; notesDown = down; printPlayhead = playPos;
+}
+
+//==============================================================================
+std::shared_ptr<PrintData> Engine::renderPrint (const EngineParams& p, double sampleRate, double tempo, std::shared_ptr<const PrintData> source)
+{
+    auto e = std::make_unique<Engine>();
+    constexpr int block = 512;
+    e->prepare (sampleRate, block);
+    e->setPrint (source);
+    EngineParams q = p;
+    q.poly = false;
+    tempo = std::clamp (tempo > 1.0 ? tempo : 120.0, 30.0, 300.0);
+    const int total = std::min ((int) (sampleRate * 20.0), (int) (printQuarters (p.printLen) * 60.0 / tempo * sampleRate));
+    auto out = std::make_shared<PrintData>();
+    out->sampleRate = sampleRate;
+    out->layers = (p.printOn && source != nullptr && ! source->samples.empty()) ? source->layers + 1 : 1;
+    out->samples.reserve ((size_t) total + block);
+    e->capture = &out->samples;
+    juce::AudioBuffer<float> buf (2, block);
+    Transport tr; tr.bpm = tempo;
+    bool first = true;
+    while ((int) out->samples.size() < total)
+    {
+        juce::MidiBuffer midi;
+        if (first) midi.addEvent (juce::MidiMessage::noteOn (1, PrintData::refNote, 1.0f), 0);
+        first = false;
+        buf.clear();
+        e->process (buf, midi, q, tr);
+    }
+    out->samples.resize ((size_t) total);
+    const int fade = std::min (total / 4, (int) (sampleRate * 0.004));
+    for (int i = 0; i < fade; ++i) out->samples[(size_t) (total - 1 - i)] *= (float) i / (float) fade;
+    return out;
+}
+} // namespace grwl

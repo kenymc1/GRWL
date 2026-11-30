@@ -1,0 +1,84 @@
+#pragma once
+// GRWL - every setting the engine needs for one block, in plain values (read from the parameters once per block).
+#include <array>
+#include "../ParamDefs.h"
+
+namespace grwl
+{
+struct EngineParams
+{
+    // voice
+    bool poly = false;
+    float glideMs = 60.0f;
+    int bendRange = 12;
+
+    // 808 core
+    int wave = 0;                 // sine, triangle, square, saw, fm
+    float shape = 0.0f;           // 0..1
+    float tuneSt = 0.0f;          // tune + fine, in semitones
+    float dropSt = 12.0f, dropMs = 70.0f;
+    bool holdNote = false;
+    float attackMs = 0.0f, decayMs = 1400.0f, releaseMs = 120.0f;
+    float click = 0.25f, sub = 0.0f;
+    bool subDown = false;
+
+    // GRIT
+    bool gritOn = false;
+    bool gritParallel = false;
+    float cleanHz = 100.0f;
+    std::array<int, kNumStages> gritType { 3, 0, 1 };
+    std::array<float, kNumStages> gritDrive { 0.45f, 0.35f, 0.35f }, gritTone {}, gritBias {}, gritMix { 1, 1, 1 };
+
+    // TALK
+    bool talkOn = false;
+    int talkMode = 2;             // vowel, comb, vowel + comb
+    float vowel = 0.25f, sizeSt = 0.0f, reso = 0.55f, combSt = 12.0f, combFb = 0.7f, talkMix = 1.0f;
+
+    // MOVE
+    bool moveOn = false;
+    int moveRate = 2, moveShape = 0;
+    bool moveEachNote = false;
+    std::array<float, kMovePoints> points {};
+    float toVowel = 0.7f, toGrit = 0.3f, toPitch = 0.0f, toVol = 0.0f, toComb = 0.0f;
+
+    // SQUASH
+    bool squashOn = false;
+    float squashAmt = 0.6f, squashUp = 0.5f, squashTime = 0.4f;
+    std::array<float, 3> bandDb {};
+
+    // PRINT
+    bool printOn = false;
+    int printLen = 2;
+    bool printLoop = true;
+
+    // MASTER
+    float mangle = 0.5f, monoBelow = 120.0f, width = 0.3f, outDb = 0.0f;
+    int clip = 1;
+};
+
+/** Where the host's song is, for one block. */
+struct Transport
+{
+    bool hasHost = false, playing = false;
+    double bpm = 120.0, ppq = 0.0;
+    int numerator = 4, denominator = 4;
+};
+
+/** PRINT length in quarter notes. */
+inline double printQuarters (int index) { static const double q[] = { 1.0, 2.0, 4.0, 8.0 }; return q[std::clamp (index, 0, 3)]; }
+
+/** The MOVE shape at phase x (0..1), the same curve the lane draws. */
+inline float moveCurve (const std::array<float, kMovePoints>& pts, int lines, double x) noexcept
+{
+    x = x - std::floor (x);
+    const double pos = x * kMovePoints;
+    const int i = std::min (kMovePoints - 1, (int) pos);
+    const float f = (float) (pos - i);
+    auto at = [&] (int k) { return pts[(size_t) ((k % kMovePoints + kMovePoints) % kMovePoints)]; };
+    if (lines == 2) return at (i);
+    if (lines == 1) return at (i) + (at (i + 1) - at (i)) * f;
+    // smooth: cosine ease between neighbours, never overshoots
+    const float e = 0.5f - 0.5f * std::cos (f * 3.14159265f);
+    return at (i) + (at (i + 1) - at (i)) * e;
+}
+} // namespace grwl

@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       run_pluginval:
-        description: Also check the VST3 with pluginval (Tragrwlion's free plugin validator)
+        description: Also check the VST3 with pluginval (Tracktion's free plugin validator)
         type: boolean
         default: false
 
@@ -43,10 +43,10 @@ jobs:
         run: ./build/GrwlDspTests_artefacts/$BUILD_TYPE/GrwlDspTests
       - name: Load the VST3 like a DAW does
         run: xvfb-run -a ./build/GrwlHostTest_artefacts/$BUILD_TYPE/GrwlHostTest build/GRWL_artefacts/$BUILD_TYPE/VST3/GRWL.vst3
-      - name: pluginval (third-party plugin validator by Tragrwlion)
+      - name: pluginval (third-party plugin validator by Tracktion)
         if: github.event_name == 'workflow_dispatch' && inputs.run_pluginval
         run: |
-          curl -sSL -o pluginval.zip https://github.com/Tragrwlion/pluginval/releases/latest/download/pluginval_Linux.zip
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
           unzip -q pluginval.zip
           xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process --skip-gui-tests \
             build/GRWL_artefacts/$BUILD_TYPE/VST3/GRWL.vst3

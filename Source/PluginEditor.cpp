@@ -254,22 +254,34 @@ void ToxnAudioProcessorEditor::paintBoard (juce::Graphics& g)
         g.drawFittedText (info, r.withTrimmedLeft (26.0f).withTrimmedRight (12.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
     }
 
-    // footer: the company, bottom centre
+    // footer: the McEastlandAudio logo (style C), bottom centre, its level bars in the theme's colour
     {
-        const float fy = 680.0f;
-        const auto f1 = LnF::inter (W::extraBold, 10.5f, 1.6f), f2 = LnF::inter (W::medium, 10.5f, 1.6f);
-        const float w1 = juce::GlyphArrangement::getStringWidth (f1, "McEASTLAND"), w2 = juce::GlyphArrangement::getStringWidth (f2, "MEDIA GROUP");
-        const float tw = w1 + 8.0f + w2, lx = 500.0f - tw * 0.5f, rx = 500.0f + tw * 0.5f;
-        for (auto [xa, xb, xc] : { std::tuple { lx - 150.0f, lx - 14.0f, lx - 56.0f }, std::tuple { rx + 14.0f, rx + 150.0f, rx + 56.0f } })
-        {
-            g.setColour (col::edge.interpolatedWith (t.acc, 0.3f));
-            g.fillRect (xa, fy, xb - xa, 1.0f);
-            juce::Path d;
-            d.addQuadrilateral (xc, fy - 3.0f, xc + 3.5f, fy + 0.5f, xc, fy + 4.0f, xc - 3.5f, fy + 0.5f);
-            g.setColour (t.acc); g.fillPath (d);
-        }
-        text (g, lx, 673.0f, "McEASTLAND", t.acc, 10.5f, W::extraBold, -1, 1.6f);
-        text (g, lx + w1 + 8.0f, 673.5f, "MEDIA GROUP", rgb (190, 190, 200), 10.5f, W::medium, -1, 1.6f);
+        const float cx = 500.0f, cy = 680.0f, h = 9.0f;
+        const auto fb = LnF::inter (W::extraBold, h * 1.38f), fl = LnF::inter (W::light, h * 1.38f);
+        const float w1 = juce::GlyphArrangement::getStringWidth (fb, "McEastland");
+        const float w2 = juce::GlyphArrangement::getStringWidth (fl, "Audio");
+        const float tw = w1 + w2, x = cx - tw * 0.5f;
+        const float base = cy + fb.getAscent() * 0.36f;
+        g.setFont (fb); g.setColour (rgb (236, 236, 240));
+        g.drawSingleLineText ("McEastland", juce::roundToInt (x), juce::roundToInt (base));
+        g.setFont (fl); g.setColour (rgb (160, 160, 172));
+        g.drawSingleLineText ("Audio", juce::roundToInt (x + w1), juce::roundToInt (base));
+
+        static const float heights[] = { 1.0f, 0.8f, 0.66f, 0.92f, 0.55f, 0.7f, 0.42f };   // nearest the word first
+        const float bw = h * 0.22f, gap = h * 0.2f, pad = h * 0.55f, mh = h * 1.15f;
+        for (int side = -1; side <= 1; side += 2)
+            for (int i = 0; i < 7; ++i)
+            {
+                const float hh = heights[i] * mh * (1.0f - 0.06f * (float) i);
+                const float xc = side < 0 ? cx - tw * 0.5f - pad - (float) i * (bw + gap) - bw * 0.5f
+                                          : cx + tw * 0.5f + pad + (float) i * (bw + gap) + bw * 0.5f;
+                const float fade = 0.1f * (float) i;
+                const auto edge = t.lo.interpolatedWith (rgb (14, 14, 16), fade), mid = t.hi.interpolatedWith (t.acc, 0.35f + fade);
+                juce::ColourGradient gr (edge, xc, cy - hh * 0.5f, edge, xc, cy + hh * 0.5f, false);
+                gr.addColour (0.5, mid);
+                g.setGradientFill (gr);
+                g.fillRect (xc - bw * 0.5f, cy - hh * 0.5f, bw, hh);
+            }
     }
 }
 

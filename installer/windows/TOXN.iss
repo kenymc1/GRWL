@@ -13,8 +13,8 @@
 AppId={{2554DB33-967E-48A8-8768-D54043AF9596}
 AppName=TOXN
 AppVersion={#MyVersion}
-AppPublisher=McEastland Media Group
-DefaultDirName={autopf}\McEastland Media Group\TOXN
+AppPublisher=McEastlandAudio
+DefaultDirName={autopf}\McEastlandAudio\TOXN
 DefaultGroupName=TOXN
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible

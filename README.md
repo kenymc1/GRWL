@@ -1,6 +1,6 @@
 # TOXN
 
-An 808 sound design synth by McEastland Media Group, in the same family as HITT and CKT. Play it from a MIDI clip and it starts as a clean 808, then the tearout engine tears it up.
+An 808 sound design synth by McEastlandAudio, in the same family as HITT and CKT. Play it from a MIDI clip and it starts as a clean 808, then the tearout engine tears it up.
 
 - **808:** sine, triangle, square, saw or FM, with a pitch drop, click and a clean sub underneath. 808 DECAY fades each note like a classic 808; HOLD NOTE holds for as long as the MIDI note. MONO glides between overlapping notes; POLY plays up to 8 at once.
 - **GRIT:** three distortion stages (fold, clip, bitcrush, tube, rectify and more), in a row, side by side, or as BANDS with a different type on the lows, mids and highs. LOW END keeps the sub clean underneath.

@@ -73,7 +73,7 @@ TOXN $VERSION is installed:
   App:         ~/Applications/TOXN.app
 
 In Ableton Live: Settings > Plug-Ins > turn on "Use VST3 Plug-in System Folders", then click Rescan.
-TOXN appears under Plug-Ins > VST3 > McEastland Media Group.
+TOXN appears under Plug-Ins > VST3 > McEastlandAudio.
 If Live was open while you updated, close it and open it again so it loads the new version.
 
 Press Return to close.

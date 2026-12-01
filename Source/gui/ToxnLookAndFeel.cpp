@@ -56,12 +56,13 @@ void ToxnLookAndFeel::setTheme (int index)
 
 juce::Typeface::Ptr ToxnLookAndFeel::typeface (Weight w)
 {
-    static juce::Typeface::Ptr faces[5];
+    static juce::Typeface::Ptr faces[6];
     auto& f = faces[(int) w];
     if (f == nullptr)
     {
         switch (w)
         {
+            case Weight::light:        f = juce::Typeface::createSystemTypefaceFor (BinaryData::InterLight_otf, BinaryData::InterLight_otfSize); break;
             case Weight::regular:      f = juce::Typeface::createSystemTypefaceFor (BinaryData::InterRegular_otf, BinaryData::InterRegular_otfSize); break;
             case Weight::medium:       f = juce::Typeface::createSystemTypefaceFor (BinaryData::InterMedium_otf, BinaryData::InterMedium_otfSize); break;
             case Weight::bold:         f = juce::Typeface::createSystemTypefaceFor (BinaryData::InterBold_otf, BinaryData::InterBold_otfSize); break;

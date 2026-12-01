@@ -260,10 +260,16 @@ void ToxnAudioProcessor::redo()
 juce::File ToxnAudioProcessor::presetFolder()
 {
    #if JUCE_MAC
-    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Presets/McEastland Media Group/TOXN");
+    const auto root = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Presets");
+    const auto dir = root.getChildFile ("McEastlandAudio/TOXN"), old = root.getChildFile ("McEastland Media Group/TOXN");
    #else
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("McEastland Media Group/TOXN/Presets");
+    const auto root = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
+    const auto dir = root.getChildFile ("McEastlandAudio/TOXN/Presets"), old = root.getChildFile ("McEastland Media Group/TOXN/Presets");
    #endif
+    // The company is now McEastlandAudio: bring presets saved under the old name across, once
+    if (! dir.isDirectory() && old.isDirectory())
+        old.copyDirectoryTo (dir);
+    return dir;
 }
 
 void ToxnAudioProcessor::refreshUserPresets()

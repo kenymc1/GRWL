@@ -35,7 +35,7 @@ if(TOXN_BUILD_PLUGIN)
 
     juce_add_plugin(TOXN
         PRODUCT_NAME "TOXN"
-        COMPANY_NAME "McEastland Media Group"
+        COMPANY_NAME "McEastlandAudio"
         BUNDLE_ID com.mceastlandmedia.toxn
         PLUGIN_MANUFACTURER_CODE McEm
         PLUGIN_CODE Tox1
@@ -53,6 +53,7 @@ if(TOXN_BUILD_PLUGIN)
 
     # Inter typeface (SIL Open Font License, see Resources/fonts/OFL.txt), embedded so TOXN looks the same on every computer.
     juce_add_binary_data(ToxnFonts SOURCES
+        Resources/fonts/Inter-Light.otf
         Resources/fonts/Inter-Regular.otf
         Resources/fonts/Inter-Medium.otf
         Resources/fonts/Inter-Bold.otf

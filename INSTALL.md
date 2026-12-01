@@ -1,6 +1,6 @@
 # Installing TOXN
 
-TOXN is an 808 sound design synth by McEastland Media Group, with a tearout engine for growls, talking wobbles and screeches. It's an instrument you play from MIDI. It works in Ableton Live and most other music apps (VST3), in Logic and GarageBand on Mac (Audio Unit), and as its own app.
+TOXN is an 808 sound design synth by McEastlandAudio, with a tearout engine for growls, talking wobbles and screeches. It's an instrument you play from MIDI. It works in Ableton Live and most other music apps (VST3), in Logic and GarageBand on Mac (Audio Unit), and as its own app.
 
 This copy of TOXN isn't signed by Apple or Microsoft yet, so your computer will warn you once before it installs. The steps below get you past that.
 
@@ -26,9 +26,9 @@ This copy of TOXN isn't signed by Apple or Microsoft yet, so your computer will 
 
 1. Open Live's settings: **Live > Settings** on Mac, or **Options > Preferences** on Windows. Then go to **Plug-Ins**.
 2. Turn on **Use VST3 Plug-in System Folders**, then click **Rescan**.
-3. TOXN is in the Browser under **Plug-Ins > VST3 > McEastland Media Group**. Drag it onto an empty MIDI track, or onto a MIDI track's device area. It's an instrument, so it goes where a synth would.
+3. TOXN is in the Browser under **Plug-Ins > VST3 > McEastlandAudio**. Drag it onto an empty MIDI track, or onto a MIDI track's device area. It's an instrument, so it goes where a synth would.
 
-In Logic or GarageBand, TOXN is under **Instruments > AU Instruments > McEastland Media Group**.
+In Logic or GarageBand, TOXN is under **Instruments > AU Instruments > McEastlandAudio**.
 
 ## Your first 808 in Ableton
 

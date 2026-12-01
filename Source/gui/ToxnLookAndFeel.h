@@ -49,7 +49,7 @@ public:
     juce::Font getPopupMenuFont() override;
     void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
 
-    enum class Weight { regular, medium, bold, extraBold, displayBlack };
+    enum class Weight { light, regular, medium, bold, extraBold, displayBlack };
     /** Inter (embedded) at a given point height, with optional letter spacing in points. */
     static juce::Font inter (Weight w, float size, float tracking = 0.0f);
     static juce::Typeface::Ptr typeface (Weight w);

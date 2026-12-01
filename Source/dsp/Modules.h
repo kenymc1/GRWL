@@ -216,17 +216,19 @@ struct Squash
 
     inline float band (int b, float x, float amt, float up, float outGain) noexcept
     {
+        // OTT style: every band is pulled toward one level, loud parts down and quiet parts up, so the sound gets
+        // denser without getting quieter. A soft clip on each band catches the spikes the gain is too slow for.
         const float lv = gainToDb (env[b].process (std::abs (x)), -100.0f);
+        static const float target[3] = { -14.0f, -11.0f, -15.0f }, ceiling[3] = { 0.75f, 0.42f, 0.32f };
         float g = 0.0f;
-        const float tDown = -22.0f + 6.0f * (1.0f - amt), ratio = 1.0f + 9.0f * amt;
-        if (lv > tDown) g -= (lv - tDown) * (1.0f - 1.0f / ratio);
-        const float tUp = -30.0f, maxUp = 30.0f * up * amt;
-        if (lv < tUp && lv > -80.0f) g += std::min (maxUp, (tUp - lv) * 0.6f * up * amt * 2.0f);
-        g += 7.0f * amt;   // makeup
-        // smooth the gain a little so it never crackles
+        if (lv > target[b]) g = (target[b] - lv) * amt * 0.85f;
+        else if (lv > -60.0f) g = std::min (24.0f * up, (target[b] - lv) * amt * up * 0.9f);
         gainDb[b] += (g - gainDb[b]) * 0.02f;
-        grDb[b] = gainDb[b] - 7.0f * amt;
-        return x * dbToGain (gainDb[b]) * outGain;
+        grDb[b] = gainDb[b];
+        static const float makeup[3] = { 6.0f, 10.0f, 10.0f };   // the level OTT gives back after it squashes
+        const float y = x * dbToGain (gainDb[b] + makeup[b] * amt);
+        const float c = lerpf (1.0f, ceiling[b], amt);   // each band's ceiling comes down as SQUASH goes up
+        return c * std::tanh (y / c) * outGain;
     }
 
     inline float process (float x, float amt, float up, const float bandGain[3]) noexcept

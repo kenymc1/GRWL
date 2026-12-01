@@ -42,7 +42,7 @@ public:
     std::atomic<int> hitCount { 0 }, hitPos { 0 };   // a new note (not a slide) started at this scope position
     std::atomic<float> outPeakCh[2] {};
     std::atomic<float> moveValue { 0.0f }, movePhase { 0.0f };
-    std::atomic<float> gritLevel { 0.0f }, filtLevel { 0.0f }, talkLevel { 0.0f }, squashGr[3] {};
+    std::atomic<float> layerLevel { 0.0f }, gritLevel { 0.0f }, filtLevel { 0.0f }, talkLevel { 0.0f }, squashGr[3] {};
     std::atomic<float> modEnvNow { 0.0f };      // the MOD ENV right now, 0..1
     std::atomic<float> velNow { 0.0f };         // velocity of the last hit, 0..1
     std::atomic<float> growlNow { 0.0f };       // the GROWL fader with its modulation, 0..1
@@ -73,12 +73,14 @@ private:
         float clickNoise = 0.0f, clickSine = 0.0f;
         double clickPhase = 0.0;
         double moveStartQ = 0.0;
+        double midC = 0.0, midM = 0.0;               // TEAROUT LAYER phases
+        float midPrev = 0.0f, midPrev2 = 0.0f, midOut = 0.0f;
     };
 
     void noteOn (int note, float vel, const EngineParams& p, double ppqNow);
     void noteOff (int note, const EngineParams& p);
     void startVoice (Voice& v, int note, float vel, bool legato, const EngineParams& p, double ppqNow);
-    float renderVoice (Voice& v, const EngineParams& p, float bendSt, float modSt, float shape);
+    float renderVoice (Voice& v, const EngineParams& p, float bendSt, float modSt, float shape, float midIndex = 0.0f, float midFb = 0.0f);
 
     double sr = 44100.0;
     int maxBlock = 512;
@@ -90,7 +92,7 @@ private:
     float bend = 0.0f, bendSm = 0.0f;
     FastRandom rng;
 
-    Splitter clean;
+    Splitter clean, cleanMid;         // the 808 and the TEAROUT LAYER, each split at CLEAN LOW END
     std::unique_ptr<juce::dsp::Oversampling<float>> os;
     std::array<GritStage, kNumStages> grit;
     std::array<Smoother, kNumStages> driveSm;
@@ -103,8 +105,8 @@ private:
     Svf filt;                         // FILTER
     Smoother cutSm;                   // FILTER cutoff, as log2 Hz
     bool filtWasOn = false;
-    Svf wah;                          // GROWL
-    float crushHold = 0.0f, crushCount = 0.0f;
+    Talk growlTalk;                   // GROWL: its own mouth, opening U > O > A
+
     Squash squash;
     Smoother moveSm;
     double internalPpq = 0.0, lastNoteQ = 0.0;
@@ -122,7 +124,7 @@ private:
     std::shared_ptr<const PrintData> pendingPrint, printNow;
 
     // block buffers
-    std::vector<float> dry, low, high, mv, upBuf;
+    std::vector<float> dry, low, high, mv, upBuf, midDry;
     std::vector<float> modFilt, modGrit, modVowel, modComb, growlArr;
 
     // offline render tap

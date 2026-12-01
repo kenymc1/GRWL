@@ -75,6 +75,8 @@ private:
 
     int selected = -1;
     juce::String info, tempoText;
+    int seenLearn = 0;
+    juce::uint32 learnedUntil = 0;
     bool tempoSync = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ToxnAudioProcessorEditor)

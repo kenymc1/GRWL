@@ -8,6 +8,35 @@ using APVTS = juce::AudioProcessorValueTreeState;
 using LnF = ToxnLookAndFeel;
 const ParamDef& def (const std::string& id);
 
+/** The right-click menu every control shares: MIDI Learn, Forget MIDI, Cancel learning. */
+void showMidiMenu (juce::Component& from, const std::string& paramId);
+
+/** A slider that opens the MIDI menu on right-click instead of moving. */
+class LearnSlider : public juce::Slider
+{
+public:
+    std::string learnId;
+    void mouseDown (const juce::MouseEvent& e) override;
+    void mouseDrag (const juce::MouseEvent& e) override { if (! menuClick) juce::Slider::mouseDrag (e); }
+    void mouseUp (const juce::MouseEvent& e) override;
+    void mouseDoubleClick (const juce::MouseEvent& e) override { if (! e.mods.isPopupMenu()) juce::Slider::mouseDoubleClick (e); }
+private:
+    bool menuClick = false;
+};
+
+/** A button that opens the MIDI menu on right-click instead of clicking. */
+class LearnButton : public juce::TextButton
+{
+public:
+    LearnButton (const juce::String& label, std::string paramId) : juce::TextButton (label), learnId (std::move (paramId)) {}
+    void mouseDown (const juce::MouseEvent& e) override;
+    void mouseDrag (const juce::MouseEvent& e) override { if (! menuClick) juce::TextButton::mouseDrag (e); }
+    void mouseUp (const juce::MouseEvent& e) override;
+    const std::string learnId;
+private:
+    bool menuClick = false;
+};
+
 /** A rotary knob bound to one parameter: title above, value below. */
 class Knob : public juce::Component, public juce::SettableTooltipClient
 {
@@ -25,7 +54,7 @@ public:
     Knob& grey() { slider.getProperties().set ("grey", true); return *this; }
     Knob& noGlow() { slider.getProperties().set ("glow", false); return *this; }
     Knob& track (float k) { slider.getProperties().set ("track", k); return *this; }
-    juce::Slider slider;
+    LearnSlider slider;
     const std::string id;
 private:
     juce::String title;
@@ -34,7 +63,7 @@ private:
 };
 
 /** A switch bound to an on/off parameter. */
-class ParamToggle final : public juce::TextButton
+class ParamToggle final : public LearnButton
 {
 public:
     ParamToggle (APVTS& s, const std::string& paramId, juce::String text);
@@ -82,12 +111,14 @@ class PowerButton final : public juce::Component, public juce::SettableTooltipCl
 public:
     PowerButton (APVTS& s, const std::string& paramId);
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override { repaint(); }
     bool isOn() const { return on; }
 private:
-    bool on = false;
+    bool on = false, menuClick = false;
+    std::string id;
     std::unique_ptr<juce::ParameterAttachment> attach;
 };
 

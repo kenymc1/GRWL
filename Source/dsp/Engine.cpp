@@ -22,7 +22,7 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
 {
     sr = sampleRate;
     maxBlock = std::max (32, maxBlockSize);
-    clean.prepare (sr);
+    clean.prepare (sr); cleanMid.prepare (sr); growlTalk.prepare (sr);
     os = std::make_unique<juce::dsp::Oversampling<float>> (1, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, false, false);
     os->initProcessing ((size_t) kChunk);
     for (auto& g : grit) g.prepare (sr * 2.0);
@@ -38,7 +38,7 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     dcBlock.setCutoff (sr, 8.0);
     dry.assign (kChunk, 0.0f); low.assign (kChunk, 0.0f); high.assign (kChunk, 0.0f); mv.assign (kChunk, 0.0f);
     upBuf.assign (kChunk, 0.0f);   // the 808's pitch per sample, for the comb and the filter's key follow
-    for (auto* b : { &modFilt, &modGrit, &modVowel, &modComb, &growlArr }) b->assign (kChunk, 0.0f);
+    for (auto* b : { &modFilt, &modGrit, &modVowel, &modComb, &growlArr, &midDry }) b->assign (kChunk, 0.0f);
     reset();
 }
 
@@ -47,13 +47,13 @@ void Engine::reset()
     for (auto& v : voices) v = Voice();
     held.clear();
     bend = bendSm = 0.0f;
-    clean.reset();
+    clean.reset(); cleanMid.reset(); growlTalk.reset();
     if (os) os->reset();
     for (auto& g : grit) g.reset();
     talk.reset(); squash.reset();
     for (auto& b : bandSplit) b.reset();
     bandXlo = bandXhi = -1.0f;
-    filt.reset(); wah.reset(); crushHold = crushCount = 0.0f;
+    filt.reset();
     filtWasOn = false;
     menvT = 1.0e9; menvVel = 0.0f;
     monoSplit.reset(); widthDelay.reset(); dcBlock.reset();
@@ -144,7 +144,7 @@ void Engine::noteOff (int note, const EngineParams& p)
         if (v.active && ! v.released && v.note == note) { v.stage = 2; v.released = true; }
 }
 
-float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float moveSt, float sh)
+float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float moveSt, float sh, float midIndex, float midFb)
 {
     if (std::abs (v.noteNow - v.noteTarget) > 0.0f)
     {
@@ -269,6 +269,21 @@ float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float 
             v.clickPhase += 1200.0 / sr;
         }
         out = (osc * 0.8f + sub) * v.env + click * std::min (1.0f, v.env * 4.0f + 0.2f);
+
+        // TEAROUT LAYER: two-operator FM with feedback on the modulator (smooth growl to buzzing saw to tear)
+        v.midOut = 0.0f;
+        if (p.midOn && p.midLevel > 0.001f)
+        {
+            static const double ratios[] = { 1.0, 2.0, 1.5, 0.5 };
+            const double r = ratios[std::clamp (p.midRatio, 0, 3)];
+            const float fbAmt = midFb * 1.1f;
+            const float m = std::sin (kTwoPi * (float) v.midM + fbAmt * 0.5f * (v.midPrev + v.midPrev2));
+            v.midPrev2 = v.midPrev; v.midPrev = m;
+            const float c = std::sin (kTwoPi * (float) v.midC + midIndex * m);
+            v.midM += dt * r; if (v.midM >= 1.0) v.midM -= 1.0;
+            v.midC += dt; if (v.midC >= 1.0) v.midC -= 1.0;
+            v.midOut = c * p.midLevel * v.env * (0.45f + 0.55f * v.vel);
+        }
     }
     v.t += 1.0 / sr;
     return out * (0.45f + 0.55f * v.vel);
@@ -315,8 +330,9 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
     }
     const bool gritActive = p.gritOn && m2 > 0.0f;
     const bool talkActive = p.talkOn && m2 > 0.0f;
-    const bool useClean = (gritActive || talkActive || (p.filtOn && m2 > 0.0f) || p.growl > 0.0005f) && p.cleanHz > 0.5f;
-    if (useClean) clean.setFreq (p.cleanHz);
+    const bool useLayer = p.midOn && p.midLevel > 0.001f && m2 > 0.0f && ! (p.printOn && printNow != nullptr);
+    const bool useClean = (gritActive || talkActive || (p.filtOn && m2 > 0.0f) || p.growl > 0.0005f || useLayer) && p.cleanHz > 0.5f;
+    if (useClean) { clean.setFreq (p.cleanHz); cleanMid.setFreq (p.cleanHz); }
     if (gritActive && ! gritWasOn) { os->reset(); for (auto& g : grit) g.reset(); clean.reset(); }
     if (talkActive && ! talkWasOn) { talk.reset(); clean.reset(); }
     gritWasOn = gritActive; talkWasOn = talkActive;
@@ -349,7 +365,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
 
     auto midiIt = midi.cbegin();
     const auto midiEnd = midi.cend();
-    float pkL = 0.0f, pkR = 0.0f, gritAcc = 0.0f, filtAcc = 0.0f, talkAcc = 0.0f;
+    float pkL = 0.0f, pkR = 0.0f, layerAcc = 0.0f, gritAcc = 0.0f, filtAcc = 0.0f, talkAcc = 0.0f;
     float lastEnv = 0.0f, lastGrowl = p.growl, lastCut = p.filtHz;
     float lastPitch = pitchNow.load (std::memory_order_relaxed);
     float* pitchArr = upBuf.data();
@@ -408,21 +424,27 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             growlArr[(size_t) i] = growl;
             modFilt[(size_t) i] = md[kDestFilter]; modGrit[(size_t) i] = md[kDestGrit];
             modVowel[(size_t) i] = md[kDestVowel]; modComb[(size_t) i] = md[kDestComb];
-            const float moveSt = md[kDestPitch] + 12.0f * smoothstep (0.7f, 1.0f, growl);   // GROWL rises an octave at the top
+            const float moveSt = md[kDestPitch];
             const float shapeNow = clamp01 (p.shape + md[kDestShape]);
 
-            float sum = 0.0f;
+            // TEAROUT LAYER: FM index and feedback, opened by SHAPE in the matrix and by GROWL
+            const float midIdx = 9.0f * clamp01 (p.midFm + md[kDestShape] + 0.55f * growl);
+            const float midFbNow = clamp01 (p.midFb + 0.35f * growl);
+            float sum = 0.0f, midSum = 0.0f;
             const Voice* newest = nullptr;
             for (auto& v : voices)
                 if (v.active)
                 {
-                    sum += renderVoice (v, p, bendSm * (float) p.bendRange, moveSt, shapeNow);
+                    sum += renderVoice (v, p, bendSm * (float) p.bendRange, moveSt, shapeNow, midIdx, midFbNow);
+                    midSum += v.midOut;
                     if (v.active && (newest == nullptr || v.age > newest->age)) newest = &v;
                 }
             if (newest != nullptr) lastPitch = newest->noteNow + p.tuneSt + bendSm * (float) p.bendRange + moveSt
                                               + (p.printOn ? 0.0f : p.dropSt * std::exp (-(float) newest->t / std::max (0.0005f, p.dropMs * 0.001f / 3.0f)));
             pitchArr[i] = lastPitch;
             dry[(size_t) i] = sum;
+            midDry[(size_t) i] = useLayer ? midSum * mixScale : 0.0f;
+            layerAcc = std::max (layerAcc, std::abs (midDry[(size_t) i]));
         }
 
         // ---- clean low end split
@@ -430,6 +452,12 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
         {
             if (useClean) clean.process (dry[(size_t) i], low[(size_t) i], high[(size_t) i]);
             else { low[(size_t) i] = 0.0f; high[(size_t) i] = dry[(size_t) i]; }
+            if (useLayer)
+            {
+                float ml = 0.0f, mh = midDry[(size_t) i];
+                if (useClean) cleanMid.process (midDry[(size_t) i], ml, mh);   // the layer's own lows are dropped: the 808 is the sub
+                high[(size_t) i] += mh;
+            }
         }
 
         // ---- GRIT, oversampled 2x
@@ -532,27 +560,29 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
         }
         else vowelNow = clampf (p.vowel + modVowel[(size_t) (len - 1)], 0.0f, 1.0f);
 
-        // ---- GROWL: one fader for a wah sweep, then bitcrush (the pitch rise is in the voices)
+        // ---- GROWL: one fader that opens a mouth (U > O > A), pushes the TEAROUT LAYER's FM, and drives it all thicker
         if (growlActive)
         {
             for (int i = 0; i < len; ++i)
             {
                 const float g = growlArr[(size_t) i];
                 const float x = high[(size_t) i];
-                wah.set (sr, 280.0 * std::pow (3400.0 / 280.0, (double) g), 3.5);
-                const float bp = wah.process (x, 0).bp * wah.k * 2.0f;
-                float y = x + (bp - x) * smoothstep (0.0f, 0.3f, g) * 0.85f;
-                const float c = smoothstep (0.55f, 1.0f, g);
-                if (c > 0.0f)
-                {
-                    crushCount += 1.0f;
-                    if (crushCount >= 1.0f + 7.0f * c) { crushCount -= 1.0f + 7.0f * c; crushHold = y; }
-                    const float steps = std::exp2 (15.0f - 12.0f * c);
-                    y = std::round (crushHold * steps) / steps;
-                }
-                else crushHold = y;
+                const float vw = 1.0f - g;                                   // U at the bottom, A at the top
+                const float f = growlTalk.process (x, 0, vw, -2.0f + 3.0f * g, 0.55f + 0.25f * g, 100.0f, 0.0f);
+                const float wet = smoothstep (0.0f, 0.2f, g) * 0.7f;
+                float y = x + (f - x) * wet;
+                const float gd = 1.0f + 6.0f * g;
+                y = std::tanh (y * gd) / std::sqrt (gd);
                 high[(size_t) i] = y;
             }
+        }
+        // ---- TALK DRIVE: drive again after the mouths, so the vowels come out thick, not thin
+        if (talkActive && p.postDrive > 0.001f)
+        {
+            const float G = dbToGain (p.postDrive * 30.0f * std::min (m2, 1.5f));
+            const float comp = lerpf (1.0f, 1.6f, std::min (1.0f, p.postDrive * 4.0f)) / std::sqrt (G);   // no jump in level as it leaves 0
+            for (int i = 0; i < len; ++i)
+                high[(size_t) i] = std::tanh (high[(size_t) i] * G) * comp;
         }
         lastGrowl = growlArr[(size_t) (len - 1)];
 
@@ -595,6 +625,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
     // ---- for the screen
     outPeakCh[0] = std::max (outPeakCh[0].load(), pkL);
     outPeakCh[1] = std::max (outPeakCh[1].load(), pkR);
+    layerLevel = std::max (layerLevel.load(), std::min (1.0f, layerAcc));
     gritLevel = std::max (gritLevel.load(), std::min (1.0f, gritAcc));
     talkLevel = std::max (talkLevel.load(), std::min (1.0f, talkAcc));
     filtLevel = std::max (filtLevel.load(), std::min (1.0f, filtAcc));

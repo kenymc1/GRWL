@@ -85,10 +85,25 @@ public:
     void setShowKeys (bool b) { apvts.state.setProperty ("uiKeys", b, nullptr); }
     /** The on-screen keyboard's notes. Clicks on it are mixed into the MIDI TOXN plays, and incoming notes light it up. */
     juce::MidiKeyboardState keyboardState;
-    int getSelectedModule() const { return juce::jlimit (0, (int) toxn::kNumModules - 1, (int) apvts.state.getProperty ("uiModule", 1)); }
+    int getSelectedModule() const { return juce::jlimit (0, (int) toxn::kNumModules - 1, (int) apvts.state.getProperty ("uiModule", (int) toxn::kGrit)); }
     void setSelectedModule (int m) { apvts.state.setProperty ("uiModule", m, nullptr); }
 
     toxn::EngineParams readParams() const;
+
+    // ---- MIDI learn: right-click a control, then move a knob, fader or button on your controller
+    /** The next CC that arrives drives this parameter. */
+    void startMidiLearn (const std::string& id) { learnParam.store (toxn::paramIndex (id)); }
+    void cancelMidiLearn() { learnParam.store (-1); }
+    void forgetMidi (const std::string& id);
+    /** "CC 21, channel 1", or empty when nothing drives it. */
+    juce::String midiLabel (const std::string& id) const;
+    /** The parameter waiting for a CC, or empty. */
+    std::string learningParam() const;
+    /** Goes up by one each time a CC is learned, so the screen can say so. */
+    int learnCount() const { return learnSerial.load(); }
+    std::string lastLearned() const;
+    juce::ValueTree midiMapTree() const;
+    void loadMidiMap (const juce::ValueTree&);
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -115,7 +130,13 @@ private:
     int gestureDepth = 0;
     bool applyingBulk = false;
     juce::Random random;
-    std::shared_ptr<const toxn::PrintData> keepAlive[2];   // so a replaced print is never freed on the audio thread
+    std::shared_ptr<const toxn::PrintData> keepAlive[2];
+
+    void handleMidiLearn (const juce::MidiBuffer&);
+    std::vector<juce::RangedAudioParameter*> rangedParams;   // in paramDefs() order
+    static constexpr int numCcSlots = 16 * 128;               // channel x controller, holding a parameter index or -1
+    std::array<std::atomic<int>, numCcSlots> ccMap;
+    std::atomic<int> learnParam { -1 }, lastLearnedParam { -1 }, learnSerial { 0 };   // so a replaced print is never freed on the audio thread
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ToxnAudioProcessor)
 };

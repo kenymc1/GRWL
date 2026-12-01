@@ -109,6 +109,16 @@ if(TOXN_BUILD_TESTS)
         target_link_libraries(ToxnHostTest PRIVATE juce::juce_audio_processors juce::juce_gui_basics
             juce::juce_recommended_config_flags)
 
+        # Renders a riff through the VST3 to a WAV (only when asked for: -DTOXN_BUILD_TOOLS=ON).
+        if(TOXN_BUILD_TOOLS)
+            juce_add_console_app(ToxnRender PRODUCT_NAME "ToxnRender")
+            target_sources(ToxnRender PRIVATE tools/Render.cpp)
+            target_include_directories(ToxnRender PRIVATE Source)
+            target_compile_definitions(ToxnRender PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+            target_link_libraries(ToxnRender PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics
+                juce::juce_recommended_config_flags)
+        endif()
+
         # Opens TOXN in a window playing a bass line, to look at the screen without a DAW.
         juce_add_console_app(ToxnUiPreview PRODUCT_NAME "ToxnUiPreview")
         target_sources(ToxnUiPreview PRIVATE Tests/UiPreview.cpp)

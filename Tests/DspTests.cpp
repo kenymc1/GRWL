@@ -284,9 +284,9 @@ int main()
         auto p = defaults(); p.holdNote = true; p.dropSt = 0.0f;
         Engine e1, e2;
         p.growl = 0.6f; auto mid = render (p, { { 0.0, 0.5, 36 } }, 0.4, sr, 512, &e1);
-        CHECK (std::abs (e1.pitchNow.load() - 36.0f) < 0.01f, "GROWL below 70%% keeps the 808 in tune (MIDI %.2f)", e1.pitchNow.load());
+        CHECK (std::abs (e1.pitchNow.load() - 36.0f) < 0.01f, "GROWL at 60%% keeps the 808 in tune (MIDI %.2f)", e1.pitchNow.load());
         p.growl = 1.0f; auto top = render (p, { { 0.0, 0.5, 36 } }, 0.4, sr, 512, &e2);
-        CHECK (std::abs (e2.pitchNow.load() - 48.0f) < 0.01f, "GROWL at 100%% rises exactly an octave (MIDI %.2f)", e2.pitchNow.load());
+        CHECK (std::abs (e2.pitchNow.load() - 36.0f) < 0.01f, "GROWL at 100%% keeps the note in tune too (MIDI %.2f)", e2.pitchNow.load());
         auto q = defaults(); q.wave = 3; q.cleanHz = 0.0f;
         q.growl = 0.3f; auto wah = render (q, { { 0.0, 0.5, 36 } }, 0.5);
         q.growl = 0.9f; auto crush = render (q, { { 0.0, 0.5, 36 } }, 0.5);
@@ -304,6 +304,46 @@ int main()
         auto b = render (p, { { 0.0, 0.3, 36 }, { 0.25, 0.3, 39 } }, 0.7, sr, 61);
         CHECK (allFinite (a) && peak (a, sr, 0, 0.7) <= 1.0f, "every new feature on at once is finite and under 0 dB");
         CHECK (maxDiff (a, b) < 1.0e-4f, "with every new feature on, the sound still doesn't depend on the block size (diff %.6f)", maxDiff (a, b));
+    }
+
+    std::printf ("LAYER, SQUASH, TALK DRIVE\n");
+    {
+        auto p = defaults(); p.holdNote = true; p.dropSt = 0.0f; p.cleanHz = 120.0f;
+        auto off = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        p.midOn = true; p.midLevel = 0.8f; p.midFm = 0.5f; p.midFb = 0.3f;
+        auto on = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        CHECK (allFinite (on) && peak (on, sr, 0, 0.6) <= 1.0f, "LAYER on is finite and under 0 dB");
+        CHECK (brightness (on, sr, 0.1, 0.5) > brightness (off, sr, 0.1, 0.5) * 2.0f, "LAYER adds a bright FM mid layer (%.4f vs %.4f)",
+               brightness (on, sr, 0.1, 0.5), brightness (off, sr, 0.1, 0.5));
+        auto lvl0 = p; lvl0.midLevel = 0.0f;
+        CHECK (maxDiff (off, render (lvl0, { { 0.0, 0.6, 36 } }, 0.6)) < 1.0e-6f, "LAYER at level 0 leaves the sound as it was");
+        auto lo = p; lo.midFm = 0.05f; lo.midFb = 0.0f;
+        auto hi = p; hi.midFm = 0.9f; hi.midFb = 0.6f;
+        auto a = render (lo, { { 0.0, 0.6, 36 } }, 0.6), b = render (hi, { { 0.0, 0.6, 36 } }, 0.6);
+        CHECK (brightness (b, sr, 0.1, 0.5) > brightness (a, sr, 0.1, 0.5) * 1.3f, "more LAYER FM is brighter (%.4f vs %.4f)",
+               brightness (b, sr, 0.1, 0.5), brightness (a, sr, 0.1, 0.5));
+        auto a1 = render (hi, { { 0.0, 0.3, 36 }, { 0.3, 0.3, 41 } }, 0.6, sr, 512);
+        auto a2 = render (hi, { { 0.0, 0.3, 36 }, { 0.3, 0.3, 41 } }, 0.6, sr, 77);
+        CHECK (maxDiff (a1, a2) < 1.0e-4f, "LAYER doesn't depend on the block size (diff %.6f)", maxDiff (a1, a2));
+    }
+    {
+        auto p = heavy(); p.midOn = true; p.squashOn = false;
+        auto dry = render (p, { { 0.0, 0.8, 36 } }, 0.8);
+        p.squashOn = true; p.squashAmt = 0.8f;
+        auto sq = render (p, { { 0.0, 0.8, 36 } }, 0.8);
+        CHECK (allFinite (sq) && peak (sq, sr, 0, 0.8) <= 1.0f, "SQUASH is finite and under 0 dB");
+        CHECK (rms (sq, sr, 0.1, 0.7) > rms (dry, sr, 0.1, 0.7) * 0.7f, "SQUASH keeps the level up instead of cutting it (%.3f vs %.3f)",
+               rms (sq, sr, 0.1, 0.7), rms (dry, sr, 0.1, 0.7));
+        const float crest = peak (sq, sr, 0.1, 0.7) / std::max (1.0e-6f, rms (sq, sr, 0.1, 0.7));
+        CHECK (crest < 3.2f, "SQUASH makes it dense (crest %.2f)", crest);
+    }
+    {
+        auto p = heavy(); p.talkOn = true; p.postDrive = 0.0f;
+        auto a = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        p.postDrive = 0.7f;
+        auto b = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        CHECK (allFinite (b) && peak (b, sr, 0, 0.6) <= 1.0f, "TALK DRIVE is finite and under 0 dB");
+        CHECK (maxDiff (a, b) > 0.01f, "TALK DRIVE changes the sound");
     }
 
     std::printf ("PRINT\n");

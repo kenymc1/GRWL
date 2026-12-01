@@ -98,6 +98,7 @@ juce::String ChainTiles::getTooltip()
 {
     static const char* tips[] = {
         "808: the bass itself. Click to open its tone, length and pitch-drop controls.",
+        "LAYER: an FM growl that plays with the 808 and only feeds the mangler, so the sub stays clean. Click to open it, use the power button to switch it on or off.",
         "GRIT: three distortions in a row, side by side, or one per band. Click to open it, use the power button to switch it on or off.",
         "FILTER: a resonant drive filter, low-pass or band-pass. Click to open it, sweep it from the MOVE matrix.",
         "TALK: formant and comb filters that make the bass speak. Click to open it.",
@@ -118,6 +119,11 @@ juce::String ChainTiles::subtitle (int m) const
             juce::String s = w[juce::jlimit (0, 4, (int) proc.getPlain ("osc_wave"))];
             if (proc.getPlain ("sub_level") > 0.5f) s << " + Sub";
             return s;
+        }
+        case kLayer:
+        {
+            static const char* r[] = { "1:1", "2:1", "3:2", "1:2" };
+            return juce::String ("FM ") + r[juce::jlimit (0, 3, (int) proc.getPlain ("mid_ratio"))] + " growl";
         }
         case kGrit:
         {
@@ -172,6 +178,7 @@ void ChainTiles::update()
     const float env = e.envNow.load();
     std::array<float, kNumModules> now {};
     now[kCore] = env;
+    now[kLayer] = e.layerLevel.exchange (0.0f);
     now[kGrit] = e.gritLevel.exchange (0.0f);
     now[kTalk] = e.talkLevel.exchange (0.0f);
     now[kFilter] = e.filtLevel.exchange (0.0f);
@@ -404,6 +411,102 @@ private:
     SmallKnob tune, fine, attack, release, time, click, sub;
 };
 
+//============================================================================== LAYER
+namespace
+{
+/** One cycle of the LAYER (two-operator FM with feedback), the same sum the engine runs. */
+std::array<float, 128> layerCycle (int ratioIdx, float fm, float fb)
+{
+    static const float ratios[] = { 1.0f, 2.0f, 1.5f, 0.5f };
+    const float r = ratios[juce::jlimit (0, 3, ratioIdx)];
+    std::array<float, 128> out {};
+    float prev = 0.0f, prev2 = 0.0f;
+    const int cycles = r < 1.0f ? 2 : 1, n = 128 * cycles;
+    for (int pass = 0; pass < 2; ++pass)   // run it twice so the feedback settles
+        for (int i = 0; i < n; ++i)
+        {
+            const float ph = (float) i / 128.0f;
+            const float m = std::sin (juce::MathConstants<float>::twoPi * ph * r + fb * 1.1f * 0.5f * (prev + prev2));
+            prev2 = prev; prev = m;
+            const float c = std::sin (juce::MathConstants<float>::twoPi * ph + 9.0f * fm * m);
+            if (pass == 1 && i < 128) out[(size_t) i] = c;
+        }
+    return out;
+}
+} // namespace
+
+class LayerEditor final : public ModuleEditor
+{
+public:
+    explicit LayerEditor (ToxnAudioProcessor& p)
+        : ModuleEditor (p, kLayer), ratio (p.apvts, "mid_ratio", { "1:1", "2:1", "3:2", "1:2" }),
+          level (p.apvts, "mid_level", "LEVEL"), fm (p.apvts, "mid_fm", "FM"), moveFm (p.apvts, modId (0, kDestShape), "MOVE > FM"),
+          clean (p.apvts, "grit_clean", "LOW END"), fb (p.apvts, "mid_fb", "FEEDBACK"),
+          envFm (p.apvts, modId (1, kDestShape), "ENV > FM"), velFm (p.apvts, modId (2, kDestShape), "VEL > FM")
+    {
+        blurb = "An FM growl that plays with the 808. Only the mangler hears it, so your sub stays clean.";
+        ratio.setFontSize (7.5f); ratio.gap = 3;
+    }
+    void resized() override
+    {
+        put (ratio, cardX (0) + 8.0f, 348.0f, cardW() - 16.0f, 18.0f);
+        putKnob (level, cardX (0) + 44.0f, 371.0f, 23.0f, 70.0f);
+        putKnob (fm, cardX (1) + 44.0f, 371.0f, 23.0f, 70.0f);
+        putKnob (moveFm, cardX (2) + 44.0f, 371.0f, 23.0f, 70.0f);
+        putKnob (clean, smallX (0, 0), 457.0f, 10.0f, 50.0f);
+        putKnob (fb, smallX (1, 0), 457.0f, 10.0f, 50.0f);
+        putKnob (envFm, smallX (2, 0), 457.0f, 10.0f, 50.0f);
+        putKnob (velFm, smallX (2, 1), 457.0f, 10.0f, 50.0f);
+    }
+private:
+    void paintBody (juce::Graphics& g) override
+    {
+        const auto& t = themeOf (*this);
+        const bool on = moduleOn();
+        card (g, cardRect (0), "1", "SOURCE", on);
+        card (g, cardRect (1), "2", "FM", on);
+        card (g, cardRect (2), "3", "MOVE IT", on);
+        para (g, "MOVE wobbles the FM (and the 808's shape). GROWL pushes it too.", cardX (1) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        para (g, "Set where MOVE, ENV and VELOCITY take the growl.", cardX (2) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        const float fmNow = juce::jlimit (0.0f, 1.0f, proc.getPlain ("mid_fm") / 100.0f + 0.55f * proc.getEngine().growlNow.load());
+        const auto cyc = layerCycle ((int) proc.getPlain ("mid_ratio"), fmNow, proc.getPlain ("mid_fb") / 100.0f);
+        // one cycle of the layer
+        {
+            const auto r = graphBox (0); graphFrame (g, r);
+            juce::Path p;
+            for (int i = 0; i < 128; ++i)
+            {
+                const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 127.0f, y = r.getCentreY() - cyc[(size_t) i] * (r.getHeight() - 10.0f) * 0.5f;
+                if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+            }
+            strokeGlow (g, p, on ? t.hi : col::muted, 1.1f, 0.7f);
+        }
+        // its harmonics: how bright the growl is
+        {
+            const auto r = graphBox (1); graphFrame (g, r);
+            const int bars = 16;
+            for (int h = 1; h <= bars; ++h)
+            {
+                float re = 0.0f, im = 0.0f;
+                for (int i = 0; i < 128; ++i)
+                {
+                    const float a = juce::MathConstants<float>::twoPi * (float) (h * i) / 128.0f;
+                    re += cyc[(size_t) i] * std::cos (a); im += cyc[(size_t) i] * std::sin (a);
+                }
+                const float mag = std::sqrt (re * re + im * im) / 64.0f;
+                const float db = juce::jlimit (0.0f, 1.0f, 1.0f + juce::Decibels::gainToDecibels (mag, -60.0f) / 48.0f);
+                const float bw = (r.getWidth() - 8.0f) / (float) bars;
+                const float x = r.getX() + 4.0f + bw * (float) (h - 1);
+                g.setColour ((on ? t.acc : col::muted).withAlpha (0.35f + 0.65f * db));
+                g.fillRect (x + 0.5f, r.getBottom() - 4.0f - db * (r.getHeight() - 8.0f), bw - 1.0f, db * (r.getHeight() - 8.0f));
+            }
+        }
+    }
+    ChoiceChips ratio;
+    BigKnob level, fm, moveFm;
+    SmallKnob clean, fb, envFm, velFm;
+};
+
 //============================================================================== GRIT
 class GritEditor final : public ModuleEditor
 {
@@ -592,7 +695,7 @@ public:
         : ModuleEditor (p, kTalk), mode (p.apvts, "talk_mode", { "VOWEL", "COMB", "VOWEL + COMB" }, true),
           vowel (p.apvts, "talk_vowel", "VOWEL"), comb (p.apvts, "comb_tune", "TUNE"), mix (p.apvts, "talk_mix", "MIX"),
           size (p.apvts, "talk_size", "MOUTH"), reso (p.apvts, "talk_reso", "RESO"), fb (p.apvts, "comb_fb", "FEEDBACK"),
-          clean (p.apvts, "grit_clean", "LOW END")
+          clean (p.apvts, "grit_clean", "LOW END"), drive (p.apvts, "post_drive", "DRIVE")
     {
         blurb = "Filters that make the bass talk. Drag the TALK PAD above to play it.";
         mode.gap = 4; mode.setFontSize (8.0f);
@@ -608,6 +711,7 @@ public:
         putKnob (reso, smallX (0, 1), 457.0f, 10.0f, 50.0f);
         putKnob (fb, smallX (1, 0), 457.0f, 10.0f, 50.0f);
         putKnob (clean, smallX (2, 0), 457.0f, 10.0f, 50.0f);
+        putKnob (drive, smallX (2, 1), 457.0f, 10.0f, 50.0f);
     }
 private:
     void paintBody (juce::Graphics& g) override
@@ -669,7 +773,7 @@ private:
             strokeGlow (g, p, cOn ? t.hi : col::muted, 1.0f, cOn ? 0.8f : 0.0f);
         }
         para (g, "Rings at the note, so it follows your melody.", cardX (1) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
-        para (g, "How much TALK you hear over the dry growl.", cardX (2) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        para (g, "How much TALK you hear over the dry growl. DRIVE thickens it again.", cardX (2) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
         // TALK's level, live
         {
             const auto r = graphBox (2); graphFrame (g, r);
@@ -687,7 +791,7 @@ public:
 private:
     ChoiceChips mode;
     BigKnob vowel, comb, mix;
-    SmallKnob size, reso, fb, clean;
+    SmallKnob size, reso, fb, clean, drive;
     float talkMeter = 0.0f;
 };
 
@@ -1074,6 +1178,7 @@ std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor& p, int m)
 {
     switch (m)
     {
+        case kLayer:  return std::make_unique<LayerEditor> (p);
         case kGrit:   return std::make_unique<GritEditor> (p);
         case kFilter: return std::make_unique<FilterEditor> (p);
         case kTalk:   return std::make_unique<TalkEditor> (p);
@@ -1087,6 +1192,7 @@ std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor& p, int m)
 //============================================================================== MASTER
 GrowlFader::GrowlFader (APVTS& s)
 {
+    learnId = "growl";
     setSliderStyle (juce::Slider::LinearVertical);
     setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     setSliderSnapsToMousePosition (false);
@@ -1111,7 +1217,7 @@ void GrowlFader::paint (juce::Graphics& g)
     const float v = (float) (getValue() / 100.0);
     drawPanel (g, tr, col::well, rgb (40, 40, 50), 4.0f);
     auto yAt = [&] (float u) { return tr.getBottom() - 2.0f - (tr.getHeight() - 4.0f) * u; };
-    // the three zones: WAH, CRUSH from 55 %, RISE from 70 %
+    // where the mouth is: U at the bottom, O halfway, A at the top
     const juce::Rectangle<float> in = tr.reduced (2.0f);
     if (v > 0.0f)
     {
@@ -1121,7 +1227,7 @@ void GrowlFader::paint (juce::Graphics& g)
         g.fillRoundedRectangle (in.withTop (yAt (v)), 2.5f);
     }
     struct Z { float at; const char* name; };
-    const Z zones[] = { { 0.0f, "WAH" }, { 0.55f, "CRUSH" }, { 0.7f, "RISE" } };
+    const Z zones[] = { { 0.0f, "U" }, { 0.5f, "O" }, { 0.85f, "A" } };
     for (auto& z : zones)
     {
         const float y = yAt (z.at);

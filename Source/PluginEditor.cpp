@@ -16,6 +16,7 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
       tiles (p, [this] (int m) { selectModule (m); }),
       master (p), core (p), lane (p), keyTray (p.keyboardState)
 {
+    seenLearn = p.learnCount();
     lnf.setTheme (p.getTheme());
     setLookAndFeel (&lnf);
     board.setLookAndFeel (&lnf);
@@ -151,9 +152,19 @@ void ToxnAudioProcessorEditor::timerCallback()
     auto& e = proc.getEngine();
     const juce::String t1 = juce::String (e.bpm.load(), 1);
     const bool sync = e.hostSync.load();
-    auto i = hoverText();
+    juce::String i;
+    const auto now = juce::Time::getMillisecondCounter();
+    if (proc.learnCount() != seenLearn) { seenLearn = proc.learnCount(); learnedUntil = now + 4000; }
+    const auto learning = proc.learningParam();
+    if (! learning.empty())
+        i = "MIDI LEARN: move a knob, fader or button on your controller to take over " + juce::String (def (learning).name)
+          + ". Right-click it again to cancel.";
+    else if (now < learnedUntil && ! proc.lastLearned().empty())
+        i = juce::String (def (proc.lastLearned()).name) + " now follows your controller's " + proc.midiLabel (proc.lastLearned()) + ".";
+    else
+        i = hoverText();
     if (i.isEmpty())
-        i = "Play TOXN from a MIDI clip. PRINT bounces the sound into a new layer so you can mangle it again. Hover over anything to learn what it does.";
+        i = "Play TOXN from a MIDI clip. PRINT bounces the sound into a new layer so you can mangle it again. Right-click any control to MIDI learn it.";
     if (t1 != tempoText || sync != tempoSync || i != info)
     {
         tempoText = t1; tempoSync = sync; info = i;

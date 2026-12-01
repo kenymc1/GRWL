@@ -72,7 +72,7 @@ std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor&, int module)
 
 //==============================================================================
 /** The GROWL fader: one vertical fader for a wah sweep, then bitcrush, then a pitch rise. */
-class GrowlFader final : public juce::Slider
+class GrowlFader final : public LearnSlider
 {
 public:
     explicit GrowlFader (APVTS&);

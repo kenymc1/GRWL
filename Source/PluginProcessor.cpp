@@ -64,8 +64,10 @@ ToxnAudioProcessor::ToxnAudioProcessor()
     for (const auto& d : paramDefs())
     {
         paramMap[d.id] = apvts.getRawParameterValue (d.id);
+        rangedParams.push_back (apvts.getParameter (d.id));
         apvts.getParameter (d.id)->addListener (this);
     }
+    for (auto& a : ccMap) a.store (-1);
     refreshUserPresets();
 }
 
@@ -137,6 +139,8 @@ EngineParams ToxnAudioProcessor::readParams() const
     e.printOn = b ("print_on"); e.printLen = i ("print_len"); e.printLoop = b ("print_loop");
 
     e.growl = v ("growl") * 0.01f;
+    e.midOn = b ("mid_on"); e.midLevel = v ("mid_level") * 0.01f; e.midRatio = i ("mid_ratio"); e.midFm = v ("mid_fm") * 0.01f; e.midFb = v ("mid_fb") * 0.01f;
+    e.postDrive = v ("post_drive") * 0.01f;
     e.mangle = v ("mangle") * 0.01f; e.monoBelow = v ("mono_below"); e.width = v ("width") * 0.01f;
     e.clip = i ("clip"); e.outDb = v ("out_gain");
     return e;
@@ -156,8 +160,97 @@ void ToxnAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             if (auto q = pos->getPpqPosition()) t.ppq = *q; else t.playing = false;
             if (auto sig = pos->getTimeSignature()) { t.numerator = std::max (1, sig->numerator); t.denominator = std::max (1, sig->denominator); }
         }
+    handleMidiLearn (midi);
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
     engine.process (buffer, midi, readParams(), t);
+}
+
+//==============================================================================
+// MIDI learn. A learned CC moves its parameter like the host's own automation would. The notes still play.
+void ToxnAudioProcessor::handleMidiLearn (const juce::MidiBuffer& midi)
+{
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (! m.isController()) continue;
+        const int slot = (m.getChannel() - 1) * 128 + m.getControllerNumber();
+        if (slot < 0 || slot >= numCcSlots) continue;
+        const int learning = learnParam.exchange (-1);
+        if (learning >= 0 && learning < (int) rangedParams.size())
+        {
+            for (auto& a : ccMap) { int expected = learning; a.compare_exchange_strong (expected, -1); }
+            ccMap[(size_t) slot].store (learning);
+            lastLearnedParam.store (learning);
+            ++learnSerial;
+        }
+        const int idx = ccMap[(size_t) slot].load();
+        if (idx >= 0 && idx < (int) rangedParams.size())
+        {
+            auto* prm = rangedParams[(size_t) idx];
+            const float v = (float) m.getControllerValue() / 127.0f;
+            if (std::abs (prm->getValue() - v) > 1.0e-4f) prm->setValueNotifyingHost (v);
+        }
+    }
+}
+
+void ToxnAudioProcessor::forgetMidi (const std::string& id)
+{
+    const int idx = paramIndex (id);
+    if (idx < 0) return;
+    for (auto& a : ccMap) { int expected = idx; a.compare_exchange_strong (expected, -1); }
+    if (learnParam.load() == idx) learnParam.store (-1);
+}
+
+juce::String ToxnAudioProcessor::midiLabel (const std::string& id) const
+{
+    const int idx = paramIndex (id);
+    if (idx < 0) return {};
+    for (int s = 0; s < numCcSlots; ++s)
+        if (ccMap[(size_t) s].load() == idx)
+            return "CC " + juce::String (s % 128) + ", channel " + juce::String (s / 128 + 1);
+    return {};
+}
+
+std::string ToxnAudioProcessor::learningParam() const
+{
+    const int idx = learnParam.load();
+    return idx >= 0 && idx < (int) paramDefs().size() ? paramDefs()[(size_t) idx].id : std::string();
+}
+
+std::string ToxnAudioProcessor::lastLearned() const
+{
+    const int idx = lastLearnedParam.load();
+    return idx >= 0 && idx < (int) paramDefs().size() ? paramDefs()[(size_t) idx].id : std::string();
+}
+
+juce::ValueTree ToxnAudioProcessor::midiMapTree() const
+{
+    juce::ValueTree t ("MIDIMAP");
+    for (int s = 0; s < numCcSlots; ++s)
+    {
+        const int idx = ccMap[(size_t) s].load();
+        if (idx < 0 || idx >= (int) paramDefs().size()) continue;
+        juce::ValueTree c ("CC");
+        c.setProperty ("channel", s / 128 + 1, nullptr);
+        c.setProperty ("cc", s % 128, nullptr);
+        c.setProperty ("param", juce::String (paramDefs()[(size_t) idx].id), nullptr);
+        t.appendChild (c, nullptr);
+    }
+    return t;
+}
+
+void ToxnAudioProcessor::loadMidiMap (const juce::ValueTree& t)
+{
+    for (auto& a : ccMap) a.store (-1);
+    learnParam.store (-1);
+    if (! t.isValid()) return;
+    for (const auto& c : t)
+    {
+        const int ch = (int) c.getProperty ("channel", 0), cc = (int) c.getProperty ("cc", -1);
+        const int idx = paramIndex (c.getProperty ("param").toString().toStdString());
+        if (ch >= 1 && ch <= 16 && cc >= 0 && cc < 128 && idx >= 0)
+            ccMap[(size_t) ((ch - 1) * 128 + cc)].store (idx);
+    }
 }
 
 //==============================================================================
@@ -484,6 +577,8 @@ void ToxnAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         pt.setProperty ("data", mb.toBase64Encoding(), nullptr);
         state.appendChild (pt, nullptr);
     }
+    state.removeChild (state.getChildWithName ("MIDIMAP"), nullptr);
+    state.appendChild (midiMapTree(), nullptr);   // your MIDI learn travels with the Live set
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -510,6 +605,9 @@ void ToxnAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
                 }
                 tree.removeChild (pt, nullptr);
             }
+            const auto map = tree.getChildWithName ("MIDIMAP");
+            loadMidiMap (map);
+            if (map.isValid()) tree.removeChild (map, nullptr);
             apvts.replaceState (tree);
             setPrint (pd);
             undoStack.clear(); redoStack.clear();

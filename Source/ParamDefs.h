@@ -11,7 +11,7 @@ namespace toxn
 constexpr int kNumStages = 3;     // GRIT stages
 constexpr int kMovePoints = 16;   // points on the MOVE shape
 
-enum Module { kCore = 0, kGrit, kFilter, kTalk, kMove, kSquash, kPrint, kNumModules };
+enum Module { kCore = 0, kLayer, kGrit, kFilter, kTalk, kMove, kSquash, kPrint, kNumModules };
 
 /** The mod matrix: sources (rows) and what they can push (columns). */
 constexpr int kModSources = 3;   // MOVE, ENV, VELOCITY
@@ -199,17 +199,42 @@ inline const std::vector<ParamDef>& paramDefs()
 
         // ---- MASTER
         F ("growl", "Growl", 0, 100, 0, "%",
-           "One fader for the whole growl: a wah sweep first, then bitcrush from about halfway, and from 70% a pitch rise to an octave up at 100%. "
+           "One fader for the whole growl: it opens a mouth from U through O to A, pushes the LAYER's FM harder and drives it all thicker. "
            "Ride it, or move it with the mod matrix.");
+        // ---- TEAROUT LAYER: an FM growl on top of the 808 that only feeds the mangler (the 808 stays the clean low end)
+        B ("mid_on", "Layer On", false, "LAYER: an FM growl that plays with the 808. Only the mangler hears it, so the 808 stays your clean sub.");
+        F ("mid_level", "Layer Level", 0, 100, 80, "%", "How loud the LAYER goes into the mangler. The 808's sub is not touched.");
+        C ("mid_ratio", "Layer Ratio", { "1:1", "2:1", "3:2", "1:2" }, 0, "The FM ratio of the LAYER. 1:1 is a classic growl, 2:1 hollow, 3:2 metallic, 1:2 dark and huge.");
+        F ("mid_fm", "Layer FM", 0, 100, 40, "%", "How hard the LAYER growls. MOVE (through SHAPE in the matrix) and GROWL push it further.");
+        F ("mid_fb", "Layer Feedback", 0, 100, 30, "%", "Feeds the FM back on itself, from smooth to buzzing saw to noisy tear.");
+        F ("post_drive", "Talk Drive", 0, 100, 0, "%", "With TALK on, drives the sound again after the mouths, so the vowels come out thick instead of thin.");
         F ("mangle", "Mangle", 0, 100, 50, "%",
            "Pushes every module at once. 50% plays them as you set them, 0% is the clean 808, 100% is twice as hard.");
         F ("mono_below", "Sub Mono", 0, 400, 120, "Hz", "Keeps everything below this frequency in mono, so the low end is solid on any system.", 150);
         F ("width", "Width", 0, 100, 30, "%", "Spreads the grit and talk above SUB MONO across the speakers.");
         C ("clip", "Clip", { "Off", "Soft", "Hard" }, 1, "A last clipper so TOXN never goes over 0 dB. SOFT is smooth, HARD is louder and rougher.");
         F ("out_gain", "Output", -24, 12, 0, "dB", "Level coming out of TOXN.");
+
+        // The eight that matter most come first, so a controller that maps the first eight parameters by itself
+        // (like the Komplete Kontrol S49 in Ableton Live) puts them on its eight knobs. The order is only for hosts:
+        // sessions, presets and snapshots find every parameter by its name, so moving them breaks nothing.
+        static const char* const firstEight[] = { "growl", "mangle", "talk_vowel", "filt_cutoff", "mid_fm", "grit1_drive", "squash_amt", "drop_amt" };
+        auto rank = [] (const P& p)
+        {
+            for (int i = 0; i < 8; ++i) if (p.id == firstEight[i]) return i;
+            return 8;
+        };
+        std::stable_sort (d.begin(), d.end(), [&] (const P& a, const P& b) { return rank (a) < rank (b); });
         return d;
     }();
     return defs;
+}
+
+inline int paramIndex (const std::string& id)
+{
+    const auto& d = paramDefs();
+    for (size_t i = 0; i < d.size(); ++i) if (d[i].id == id) return (int) i;
+    return -1;
 }
 
 inline const ParamDef* findDef (const std::string& id)
@@ -218,8 +243,8 @@ inline const ParamDef* findDef (const std::string& id)
     return nullptr;
 }
 
-inline const char* moduleTitle (int m) { static const char* k[] = { "808", "GRIT", "FILTER", "TALK", "MOVE", "SQUASH", "PRINT" }; return k[m]; }
-inline const char* moduleOnId (int m) { static const char* k[] = { "", "grit_on", "filt_on", "talk_on", "move_on", "squash_on", "print_on" }; return k[m]; }
+inline const char* moduleTitle (int m) { static const char* k[] = { "808", "LAYER", "GRIT", "FILTER", "TALK", "MOVE", "SQUASH", "PRINT" }; return k[m]; }
+inline const char* moduleOnId (int m) { static const char* k[] = { "", "mid_on", "grit_on", "filt_on", "talk_on", "move_on", "squash_on", "print_on" }; return k[m]; }
 
 /** The vowel name nearest to a TALK vowel value (0..1). */
 inline const char* vowelName (float v) { static const char* k[] = { "A", "E", "I", "O", "U" }; return k[std::clamp ((int) std::lround (v * 4.0f), 0, 4)]; }

@@ -1,5 +1,6 @@
 #include "TopDisplay.h"
 #include "PluginProcessor.h"
+#include "Widgets.h"
 
 namespace toxn::ui
 {
@@ -487,6 +488,7 @@ void TalkPad::setFrom (juce::Point<float> pos)
 
 void TalkPad::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu()) { showMidiMenu (*this, "talk_vowel"); return; }   // the vowel, left to right, is the one to play
     proc.beginBulkEdit();   // switching TALK on and the drag are one undo step
     if (proc.getPlain ("talk_on") < 0.5f) proc.setParamPlain ("talk_on", 1.0f);
     dragging = true;

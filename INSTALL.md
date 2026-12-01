@@ -39,6 +39,34 @@ In Logic or GarageBand, TOXN is under **Instruments > AU Instruments > McEastlan
 
 Pick your **COLOR** at the bottom right and your analyzer at the top right of the display. Click **KEYS** at the bottom left for an on-screen keyboard to try sounds with the mouse. All of these are saved with your set.
 
+## Play it from your Komplete Kontrol S49 in Live
+
+TOXN lists its eight most important controls first, so the first page of knobs on a controller that follows the plugin lands on them:
+
+| Knob | Control | What it does |
+|---|---|---|
+| 1 | Growl | Opens the mouth U > O > A and pushes the LAYER |
+| 2 | Mangle | Pushes every module at once |
+| 3 | Vowel | What the bass says |
+| 4 | Cutoff | The filter |
+| 5 | Layer FM | How hard the tearout layer growls |
+| 6 | Grit 1 Drive | The first GRIT stage |
+| 7 | Squash | The 3-band squash |
+| 8 | Drop | The 808's pitch drop |
+
+**Play it:** put TOXN on a MIDI track and select (or arm) the track. The S49's keys play it.
+
+**Knobs, the quick way:** with the S49's Live integration set up (install Komplete Kontrol from Native Access and keep the S49's firmware up to date), press **PLUGIN** on the S49, pick TOXN with the buttons over the display, and turn the knobs. Page 1 is the eight above. Use the arrows for the rest.
+
+**Knobs, your own way (MIDI Learn):** this works on any controller and is saved with your Live set.
+
+1. Put the S49 in MIDI mode with a template whose knobs send MIDI CC.
+2. In TOXN, right-click any knob, fader, switch, the TALK PAD or a power button, and choose **MIDI Learn**. The bar at the bottom says it's waiting.
+3. Turn a knob on the S49. The bar says which CC took it over.
+4. Right-click again for **Forget MIDI**, or **MIDI Learn again** to move it to another knob.
+
+The track TOXN is on has to get the S49's MIDI, so leave its **MIDI From** on **All Ins** or set it to the S49. In the standalone app, pick the S49 under **Options > Audio/MIDI Settings**.
+
 ## Updating
 
 Install the new version the same way. It replaces the old one. If your music app was open, quit and reopen it.

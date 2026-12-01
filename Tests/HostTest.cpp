@@ -115,6 +115,13 @@ int main (int argc, char** argv)
         {
             CHECK (params.size() >= 60 && params.size() < 200, "%d TOXN parameters exposed to the host (%d with the MIDI CC ones)", params.size(), inst->getParameters().size());
             CHECK (inst->getName() == "TOXN", "name is TOXN");
+            {
+                const char* want[] = { "Growl", "Mangle", "Vowel", "Cutoff", "Layer FM", "Grit 1 Drive", "Squash", "Drop" };
+                bool inOrder = params.size() >= 8;
+                juce::String got;
+                for (int k = 0; k < 8 && k < params.size(); ++k) { inOrder = inOrder && params[k]->getName (64) == want[k]; got << params[k]->getName (64) << ", "; }
+                CHECK (inOrder, "the first eight parameters are the ones for a controller's eight knobs (%s)", got.toRawUTF8());
+            }
             CHECK (inst->acceptsMidi(), "takes MIDI");
             CHECK (inst->getTotalNumInputChannels() == 0 && inst->getTotalNumOutputChannels() == 2, "no audio input, stereo out (%d in, %d out)",
                    inst->getTotalNumInputChannels(), inst->getTotalNumOutputChannels());
@@ -308,6 +315,36 @@ int main (int argc, char** argv)
                     auto* bp = back != nullptr ? back->getChildByName ("PRINT") : nullptr;
                     CHECK (bp != nullptr && bp->getIntAttribute ("layers") == 2 && bp->getStringAttribute ("data").length() > 1000,
                            "the print is saved with the session (%d layers)", bp != nullptr ? bp->getIntAttribute ("layers") : 0);
+
+                    // MIDI learn: a map saved in the set comes back, and its CC moves the parameter
+                    for (auto* e : back->getChildIterator())
+                        if (e->hasTagName ("MIDIMAP")) { back->removeChildElement (e, true); break; }
+                    auto* mm = back->createNewChildElement ("MIDIMAP");
+                    auto* cc = mm->createNewChildElement ("CC");
+                    cc->setAttribute ("channel", 1); cc->setAttribute ("cc", 21); cc->setAttribute ("param", "mangle");
+                    auto s3 = rewrap (wb);
+                    inst->setStateInformation (s3.getData(), (int) s3.getSize());
+                    pump (50);
+                    auto* mangle = find (*inst, "Mangle");
+                    {
+                        juce::AudioBuffer<float> buf (2, 512); buf.clear();
+                        juce::MidiBuffer midi; midi.addEvent (juce::MidiMessage::controllerEvent (1, 21, 127), 0);
+                        inst->processBlock (buf, midi);
+                    }
+                    pump (50);
+                    CHECK (mangle != nullptr && mangle->getValue() > 0.99f, "a MIDI-learned CC saved with the set moves its knob after reload (Mangle at %.2f)",
+                           mangle != nullptr ? mangle->getValue() : -1.0f);
+                    juce::MemoryBlock s4; inst->getStateInformation (s4);
+                    auto w4 = unwrap (s4);
+                    auto* m4 = w4.plugin != nullptr ? w4.plugin->getChildByName ("MIDIMAP") : nullptr;
+                    auto* c4 = m4 != nullptr ? m4->getChildByName ("CC") : nullptr;
+                    CHECK (c4 != nullptr && c4->getIntAttribute ("cc") == 21 && c4->getStringAttribute ("param") == "mangle", "the MIDI learn map is saved with the set again");
+                    {
+                        juce::AudioBuffer<float> buf (2, 512); buf.clear();
+                        juce::MidiBuffer midi; midi.addEvent (juce::MidiMessage::controllerEvent (1, 21, 0), 0);
+                        inst->processBlock (buf, midi);
+                    }
+                    pump (50);
                 }
             }
 

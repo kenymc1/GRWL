@@ -68,6 +68,9 @@ struct EngineParams
 
     // MASTER
     float growl = 0.0f;           // the GROWL fader, 0..1
+    bool midOn = false;
+    float midLevel = 0.8f, midFm = 0.4f, midFb = 0.3f, postDrive = 0.0f;   // TEAROUT LAYER
+    int midRatio = 0;
     float mangle = 0.5f, monoBelow = 120.0f, width = 0.3f, outDb = 0.0f;
     int clip = 1;
 };

@@ -3,14 +3,16 @@
 An 808 sound design synth by McEastlandAudio, in the same family as HITT and CKT. Play it from a MIDI clip and it starts as a clean 808, then the tearout engine tears it up.
 
 - **808:** sine, triangle, square, saw or FM, with a pitch drop, click and a clean sub underneath. 808 DECAY fades each note like a classic 808; HOLD NOTE holds for as long as the MIDI note. MONO glides between overlapping notes; POLY plays up to 8 at once.
+- **LAYER:** a tearout FM layer that plays with the 808 and only feeds the mangler, so the sub stays clean. Pick a ratio, then set FM and FEEDBACK from a smooth growl to a buzzing saw to a tear. MOVE (through SHAPE in the matrix) and GROWL push it further.
 - **GRIT:** three distortion stages (fold, clip, bitcrush, tube, rectify and more), in a row, side by side, or as BANDS with a different type on the lows, mids and highs. LOW END keeps the sub clean underneath.
 - **FILTER:** a resonant drive filter, low-pass or band-pass, with key follow.
-- **TALK:** formant and comb filters that make the bass speak. Drag the TALK PAD to play the vowels.
+- **TALK:** formant and comb filters that make the bass speak. Drag the TALK PAD to play the vowels. DRIVE pushes the sound again after the mouths, so the vowels come out thick instead of thin.
 - **MOVE:** a wobble you draw in the lane, in time with your track, plus a **mod matrix**: MOVE, a MOD ENV and VELOCITY can each push the pitch, SHAPE (FM depth on the FM wave), FILTER, GROWL, GRIT, VOWEL and COMB, and MOVE can chop the volume. Drag a cell up or down.
-- **SQUASH:** heavy three-band squashing that drags the detail right up in your face.
+- **SQUASH:** OTT-style three-band squashing. Loud parts come down, quiet parts come up, and it gives the level back, so the growl gets dense without getting quieter.
 - **PRINT:** bounces the sound into a new layer that plays from your notes, so the whole chain can mangle it again.
 - **MANGLE:** one big knob that pushes every module at once.
-- **GROWL:** one fader beside MANGLE. Low settings sweep a wah, from about halfway it bitcrushes, and from 70% it rises in pitch to an octave up at 100%. Ride it, or send MOVE to it.
+- **GROWL:** one fader beside MANGLE. It opens a mouth from U to O to A, pushes the LAYER's FM and drives it, all in tune. Ride it, or send MOVE to it.
+- **S49 and other controllers:** the eight most important controls come first, so a controller that follows the plugin lands on GROWL, MANGLE, VOWEL, CUTOFF, LAYER FM, GRIT 1 DRIVE, SQUASH and DROP. Right-click any control to MIDI learn it; the mapping is saved with your set. See INSTALL.md.
 
 ## Your look
 

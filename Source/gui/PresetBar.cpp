@@ -1,9 +1,9 @@
 #include "PresetBar.h"
 #include "../PluginProcessor.h"
 
-namespace grwl::ui
+namespace toxn::ui
 {
-PresetBar::PresetBar (GrwlAudioProcessor& p) : proc (p)
+PresetBar::PresetBar (ToxnAudioProcessor& p) : proc (p)
 {
     for (auto* b : { &prev, &next, &saveButton, &roll, &copy, &undo, &redo })
     {
@@ -157,7 +157,7 @@ void PresetBar::showMenu()
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&name), [safe] (int r)
     {
         if (safe == nullptr || r <= 0) return;
-        if (r == 10000) { auto f = GrwlAudioProcessor::presetFolder(); f.createDirectory(); f.revealToUser(); return; }
+        if (r == 10000) { auto f = ToxnAudioProcessor::presetFolder(); f.createDirectory(); f.revealToUser(); return; }
         safe->proc.loadPreset (r - 1);
         safe->refresh();
     });
@@ -201,4 +201,4 @@ void PresetBar::copyMenu()
         if (safe != nullptr && r > 0) { safe->proc.copySnapshotTo (r - 1); safe->refresh(); }
     });
 }
-} // namespace grwl::ui
+} // namespace toxn::ui

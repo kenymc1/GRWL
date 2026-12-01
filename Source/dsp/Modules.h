@@ -1,9 +1,9 @@
 #pragma once
-// GRWL - the building blocks of the chain: crossovers, the GRIT shapers, TALK's formants and comb, SQUASH's bands.
+// TOXN - the building blocks of the chain: crossovers, the GRIT shapers, TALK's formants and comb, SQUASH's bands.
 #include "Common.h"
 #include "EngineParams.h"
 
-namespace grwl
+namespace toxn
 {
 /** Butterworth pair (Linkwitz-Riley 4th order) lowpass or highpass, mono. */
 struct LR4
@@ -237,4 +237,4 @@ struct Squash
         return band (0, low, amt, up, bandGain[0]) + band (1, mid, amt, up, bandGain[1]) + band (2, high, amt, up, bandGain[2]);
     }
 };
-} // namespace grwl
+} // namespace toxn

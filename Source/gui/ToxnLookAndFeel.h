@@ -2,7 +2,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "ParamDefs.h"
 
-namespace grwl::ui
+namespace toxn::ui
 {
 /** One colour theme: the accent, its lighter and darker ends, and a deep tint for fills. */
 struct Theme
@@ -30,10 +30,10 @@ namespace col
     const Theme& theme (int i);
 }
 
-class GrwlLookAndFeel final : public juce::LookAndFeel_V4
+class ToxnLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
-    GrwlLookAndFeel();
+    ToxnLookAndFeel();
 
     void setTheme (int index);
     int getThemeIndex() const noexcept { return themeIndex; }
@@ -61,7 +61,7 @@ private:
 /** The theme of whatever window a component is in. Read at paint time, so a theme change shows everywhere at once. */
 const Theme& themeOf (const juce::Component& c);
 
-using W = GrwlLookAndFeel::Weight;
+using W = ToxnLookAndFeel::Weight;
 /** Draws text whose top sits at y. align: -1 left of x, 0 centred on x, 1 right of x. Returns the right edge. */
 float text (juce::Graphics& g, float x, float y, const juce::String& t, juce::Colour c, float size, W w, int align = -1, float tracking = 0.0f);
 /** A rounded panel. */
@@ -75,4 +75,4 @@ void drawPower (juce::Graphics&, juce::Point<float> c, juce::Colour colour, floa
 /** Segmented level meter, bottom up. level and peak are 0..1. */
 void segMeter (juce::Graphics&, juce::Rectangle<float> r, float level, int n, juce::Colour lo, juce::Colour mid, juce::Colour top,
                float gap = 1.6f, float peak = -1.0f);
-} // namespace grwl::ui
+} // namespace toxn::ui

@@ -3,12 +3,12 @@
 #include "dsp/Engine.h"
 #include "ParamDefs.h"
 
-class GrwlAudioProcessor final : public juce::AudioProcessor,
+class ToxnAudioProcessor final : public juce::AudioProcessor,
                                  private juce::AudioProcessorParameter::Listener
 {
 public:
-    GrwlAudioProcessor();
-    ~GrwlAudioProcessor() override;
+    ToxnAudioProcessor();
+    ~ToxnAudioProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -35,7 +35,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState apvts;
-    grwl::Engine& getEngine() { return engine; }
+    toxn::Engine& getEngine() { return engine; }
 
     float getPlain (const std::string& id) const { return paramMap.at (id)->load(); }
     /** Sets a parameter as one complete move (the host sees it, undo records it). */
@@ -74,7 +74,7 @@ public:
     /** Records one note through the chain and loads it as the sound PLAY PRINT plays. */
     void printSound();
     void clearPrint();
-    std::shared_ptr<const grwl::PrintData> getPrint() const { return engine.getPrint(); }
+    std::shared_ptr<const toxn::PrintData> getPrint() const { return engine.getPrint(); }
 
     // ---- look: colour theme and analyser style, saved with the session but never automated
     int getTheme() const { return juce::jlimit (0, 2, (int) apvts.state.getProperty ("uiTheme", 0)); }
@@ -83,12 +83,12 @@ public:
     void setAnalyzer (int a) { apvts.state.setProperty ("uiAnalyzer", juce::jlimit (0, 3, a), nullptr); }
     bool getShowKeys() const { return (bool) apvts.state.getProperty ("uiKeys", false); }
     void setShowKeys (bool b) { apvts.state.setProperty ("uiKeys", b, nullptr); }
-    /** The on-screen keyboard's notes. Clicks on it are mixed into the MIDI GRWL plays, and incoming notes light it up. */
+    /** The on-screen keyboard's notes. Clicks on it are mixed into the MIDI TOXN plays, and incoming notes light it up. */
     juce::MidiKeyboardState keyboardState;
-    int getSelectedModule() const { return juce::jlimit (0, (int) grwl::kNumModules - 1, (int) apvts.state.getProperty ("uiModule", 1)); }
+    int getSelectedModule() const { return juce::jlimit (0, (int) toxn::kNumModules - 1, (int) apvts.state.getProperty ("uiModule", 1)); }
     void setSelectedModule (int m) { apvts.state.setProperty ("uiModule", m, nullptr); }
 
-    grwl::EngineParams readParams() const;
+    toxn::EngineParams readParams() const;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -99,12 +99,12 @@ private:
     void applyPresetValues (const std::vector<std::pair<std::string, float>>& v);
     void pushUndo (Values before, juce::String beforeName = {});
     juce::ValueTree snapshotTree (int i, bool create);
-    void setPrint (std::shared_ptr<const grwl::PrintData> pd);
+    void setPrint (std::shared_ptr<const toxn::PrintData> pd);
 
     void parameterValueChanged (int, float) override {}
     void parameterGestureChanged (int index, bool starting) override;
 
-    grwl::Engine engine;
+    toxn::Engine engine;
     std::unordered_map<std::string, std::atomic<float>*> paramMap;
     std::atomic<float>* p (const std::string& id) const { return paramMap.at (id); }
 
@@ -115,7 +115,7 @@ private:
     int gestureDepth = 0;
     bool applyingBulk = false;
     juce::Random random;
-    std::shared_ptr<const grwl::PrintData> keepAlive[2];   // so a replaced print is never freed on the audio thread
+    std::shared_ptr<const toxn::PrintData> keepAlive[2];   // so a replaced print is never freed on the audio thread
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GrwlAudioProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ToxnAudioProcessor)
 };

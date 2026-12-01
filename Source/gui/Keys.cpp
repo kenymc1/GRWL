@@ -1,13 +1,13 @@
 #include "Keys.h"
 
-namespace grwl::ui
+namespace toxn::ui
 {
 namespace
 {
 juce::Colour rgb (int r, int g, int b, float a = 1.0f) { return juce::Colour ((juce::uint8) r, (juce::uint8) g, (juce::uint8) b, a); }
 }
 
-GrwlKeyboard::GrwlKeyboard (juce::MidiKeyboardState& s) : juce::MidiKeyboardComponent (s, horizontalKeyboard)
+ToxnKeyboard::ToxnKeyboard (juce::MidiKeyboardState& s) : juce::MidiKeyboardComponent (s, horizontalKeyboard)
 {
     setAvailableRange (24, 84);        // C0 to C5 in Ableton's naming: the 808 lives around C0 to C2
     setOctaveForMiddleC (3);           // C3 = MIDI 60, as in Ableton Live
@@ -18,7 +18,7 @@ GrwlKeyboard::GrwlKeyboard (juce::MidiKeyboardState& s) : juce::MidiKeyboardComp
     setMouseClickGrabsKeyboardFocus (false);
 }
 
-void GrwlKeyboard::drawWhiteNote (int note, juce::Graphics& g, juce::Rectangle<float> a, bool isDown, bool isOver, juce::Colour, juce::Colour)
+void ToxnKeyboard::drawWhiteNote (int note, juce::Graphics& g, juce::Rectangle<float> a, bool isDown, bool isOver, juce::Colour, juce::Colour)
 {
     const auto& t = themeOf (*this);
     auto r = a.reduced (0.6f, 0.0f);
@@ -43,7 +43,7 @@ void GrwlKeyboard::drawWhiteNote (int note, juce::Graphics& g, juce::Rectangle<f
         text (g, r.getCentreX(), r.getBottom() - 12.0f, name, isDown ? rgb (20, 12, 12) : rgb (88, 88, 100), 6.5f, W::bold, 0);
 }
 
-void GrwlKeyboard::drawBlackNote (int, juce::Graphics& g, juce::Rectangle<float> a, bool isDown, bool isOver, juce::Colour)
+void ToxnKeyboard::drawBlackNote (int, juce::Graphics& g, juce::Rectangle<float> a, bool isDown, bool isOver, juce::Colour)
 {
     const auto& t = themeOf (*this);
     auto r = a.reduced (0.8f, 0.0f);
@@ -56,7 +56,7 @@ void GrwlKeyboard::drawBlackNote (int, juce::Graphics& g, juce::Rectangle<float>
     if (isOver && ! isDown) { g.setColour (t.acc.withAlpha (0.3f)); g.fillRoundedRectangle (r.withTrimmedTop (-3.0f), 2.0f); }
 }
 
-void GrwlKeyboard::drawUpDownButton (juce::Graphics& g, int w, int h, bool isOver, bool isDown, bool up)
+void ToxnKeyboard::drawUpDownButton (juce::Graphics& g, int w, int h, bool isOver, bool isDown, bool up)
 {
     const auto& t = themeOf (*this);
     g.fillAll (isDown ? t.deep : (isOver ? col::panel2 : col::panel));
@@ -67,7 +67,7 @@ void GrwlKeyboard::drawUpDownButton (juce::Graphics& g, int w, int h, bool isOve
     g.fillPath (p);
 }
 
-juce::String GrwlKeyboard::getWhiteNoteText (int note)
+juce::String ToxnKeyboard::getWhiteNoteText (int note)
 {
     return note % 12 == 0 ? juce::MidiMessage::getMidiNoteName (note, true, true, 3) : juce::String();
 }
@@ -115,7 +115,7 @@ void KeyTray::paint (juce::Graphics& g)
 
 juce::String KeyTray::getTooltip()
 {
-    return "KEYS: click or drag to play GRWL. Click lower on a key to play it harder. Notes from your MIDI clip light up here too. - and + move it an octave.";
+    return "KEYS: click or drag to play TOXN. Click lower on a key to play it harder. Notes from your MIDI clip light up here too. - and + move it an octave.";
 }
 
 // ---------------------------------------------------------------------------------------------- the switch
@@ -143,6 +143,6 @@ void KeysToggle::paint (juce::Graphics& g)
 
 juce::String KeysToggle::getTooltip()
 {
-    return shown ? "KEYS: hide the on-screen keyboard." : "KEYS: show an on-screen keyboard under GRWL, to play it with the mouse and see the notes it gets.";
+    return shown ? "KEYS: hide the on-screen keyboard." : "KEYS: show an on-screen keyboard under TOXN, to play it with the mouse and see the notes it gets.";
 }
-} // namespace grwl::ui
+} // namespace toxn::ui

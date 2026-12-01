@@ -1,6 +1,6 @@
-// GRWL - opens the built GRWL.vst3 in a window and plays a bass line into it in real time, at 140 BPM,
+// TOXN - opens the built TOXN.vst3 in a window and plays a bass line into it in real time, at 140 BPM,
 // so the scope, analyzers, talk pad, tiles and meters can be checked (and screenshotted) without a DAW.
-// Usage: GrwlUiPreview /path/to/GRWL.vst3 [seconds] [width] [Param Name=0..1 ...] [theme=0..2] [analyzer=0..3] [module=0..5] [print=1]
+// Usage: ToxnUiPreview /path/to/TOXN.vst3 [seconds] [width] [Param Name=0..1 ...] [theme=0..2] [analyzer=0..3] [module=0..5] [print=1]
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <cstdio>
@@ -19,7 +19,7 @@ struct Head final : juce::AudioPlayHead
 struct Note { int note, start, len; };
 static const Note bassLine[] = { { 36, 0, 5 }, { 36, 6, 2 }, { 39, 8, 3 }, { 43, 10, 3 }, { 34, 14, 2 } };
 
-/** A hosted VST3's state wraps the plugin's own: pull GRWL's XML out of it, keeping the rest so it can be put back. */
+/** A hosted VST3's state wraps the plugin's own: pull TOXN's XML out of it, keeping the rest so it can be put back. */
 struct WrappedState
 {
     std::unique_ptr<juce::XmlElement> host, plugin;
@@ -112,7 +112,7 @@ static juce::String recordPrint (juce::AudioPluginInstance& inst, double sr)
 
 int main (int argc, char** argv)
 {
-    if (argc < 2) { std::printf ("usage: GrwlUiPreview GRWL.vst3 [seconds] [width] [Param=value ...]\n"); return 2; }
+    if (argc < 2) { std::printf ("usage: ToxnUiPreview TOXN.vst3 [seconds] [width] [Param=value ...]\n"); return 2; }
     const int seconds = argc > 2 ? std::atoi (argv[2]) : 6, width = argc > 3 ? std::atoi (argv[3]) : 1000;
     juce::ScopedJuceInitialiser_GUI gui;
     juce::AudioPluginFormatManager fm;
@@ -172,7 +172,7 @@ int main (int argc, char** argv)
     inst->setPlayHead (&head);
     Player player (*inst, sr, head);
     player.startThread();
-    juce::DocumentWindow win ("GRWL", juce::Colours::black, 0, false);
+    juce::DocumentWindow win ("TOXN", juce::Colours::black, 0, false);
     win.setUsingNativeTitleBar (false);
     auto* ed = inst->createEditorIfNeeded();
     if (width != ed->getWidth()) ed->setSize (width, width * ed->getHeight() / ed->getWidth());

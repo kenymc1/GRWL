@@ -1,6 +1,6 @@
 #include "Engine.h"
 
-namespace grwl
+namespace toxn
 {
 namespace
 {
@@ -532,4 +532,4 @@ std::shared_ptr<PrintData> Engine::renderPrint (const EngineParams& p, double sa
     for (int i = 0; i < fade; ++i) out->samples[(size_t) (total - 1 - i)] *= (float) i / (float) fade;
     return out;
 }
-} // namespace grwl
+} // namespace toxn

@@ -1,9 +1,9 @@
 #pragma once
-// GRWL - every setting the engine needs for one block, in plain values (read from the parameters once per block).
+// TOXN - every setting the engine needs for one block, in plain values (read from the parameters once per block).
 #include <array>
 #include "../ParamDefs.h"
 
-namespace grwl
+namespace toxn
 {
 struct EngineParams
 {
@@ -81,4 +81,4 @@ inline float moveCurve (const std::array<float, kMovePoints>& pts, int lines, do
     const float e = 0.5f - 0.5f * std::cos (f * 3.14159265f);
     return at (i) + (at (i + 1) - at (i)) * e;
 }
-} // namespace grwl
+} // namespace toxn

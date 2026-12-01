@@ -1,12 +1,12 @@
 #pragma once
-// GRWL - small DSP building blocks shared by every effect.
+// TOXN - small DSP building blocks shared by every effect.
 #include <cmath>
 #include <algorithm>
 #include <array>
 #include <vector>
 #include <cstdint>
 
-namespace grwl
+namespace toxn
 {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTwoPi = 2.0f * kPi;
@@ -198,4 +198,4 @@ struct BlepSquare
 
 /** Positive modulo for musical positions. */
 inline double wrap01 (double x) noexcept { return x - std::floor (x); }
-} // namespace grwl
+} // namespace toxn

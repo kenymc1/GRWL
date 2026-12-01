@@ -1,4 +1,4 @@
-name: Build GRWL
+name: Build TOXN
 
 # Builds cost GitHub Actions minutes. On a free account a private repository gets 2,000 minutes a month,
 # and macOS minutes count ten times (Windows twice). So:
@@ -40,16 +40,16 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Sound tests
-        run: ./build/GrwlDspTests_artefacts/$BUILD_TYPE/GrwlDspTests
+        run: ./build/ToxnDspTests_artefacts/$BUILD_TYPE/ToxnDspTests
       - name: Load the VST3 like a DAW does
-        run: xvfb-run -a ./build/GrwlHostTest_artefacts/$BUILD_TYPE/GrwlHostTest build/GRWL_artefacts/$BUILD_TYPE/VST3/GRWL.vst3
+        run: xvfb-run -a ./build/ToxnHostTest_artefacts/$BUILD_TYPE/ToxnHostTest build/TOXN_artefacts/$BUILD_TYPE/VST3/TOXN.vst3
       - name: pluginval (third-party plugin validator by Tracktion)
         if: github.event_name == 'workflow_dispatch' && inputs.run_pluginval
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
           unzip -q pluginval.zip
           xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process --skip-gui-tests \
-            build/GRWL_artefacts/$BUILD_TYPE/VST3/GRWL.vst3
+            build/TOXN_artefacts/$BUILD_TYPE/VST3/TOXN.vst3
 
   macos:
     name: macOS installer (.pkg, Apple Silicon and Intel)
@@ -69,14 +69,14 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Sound tests
-        run: ./build/GrwlDspTests_artefacts/$BUILD_TYPE/GrwlDspTests
+        run: ./build/ToxnDspTests_artefacts/$BUILD_TYPE/ToxnDspTests
       - name: Check the Audio Unit with Apple's validator
         continue-on-error: true
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R build/GRWL_artefacts/$BUILD_TYPE/AU/GRWL.component ~/Library/Audio/Plug-Ins/Components/
+          cp -R build/TOXN_artefacts/$BUILD_TYPE/AU/TOXN.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
-          auval -v aumu Grw1 McEm
+          auval -v aumu Tox1 McEm
       # Signing runs only when the repository has these secrets. Without them the
       # installer is unsigned, which is fine for testing on your own Mac.
       - name: Import signing certificates
@@ -98,19 +98,19 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: xcrun notarytool store-credentials grwl-notary --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID"
+        run: xcrun notarytool store-credentials toxn-notary --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID"
       - name: Build the installer
         env:
-          GRWL_APP_SIGN_ID: ${{ secrets.MAC_APP_SIGN_ID }}
-          GRWL_INSTALLER_SIGN_ID: ${{ secrets.MAC_INSTALLER_SIGN_ID }}
-          GRWL_NOTARY_PROFILE: ${{ env.HAS_NOTARY == 'true' && 'grwl-notary' || '' }}
+          TOXN_APP_SIGN_ID: ${{ secrets.MAC_APP_SIGN_ID }}
+          TOXN_INSTALLER_SIGN_ID: ${{ secrets.MAC_INSTALLER_SIGN_ID }}
+          TOXN_NOTARY_PROFILE: ${{ env.HAS_NOTARY == 'true' && 'toxn-notary' || '' }}
         run: |
-          VERSION=$(sed -n 's/^project(GRWL VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          VERSION=$(sed -n 's/^project(TOXN VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           installer/mac/build_pkg.sh build "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
-          name: GRWL-mac
-          path: build/installer/GRWL-*-mac.pkg
+          name: TOXN-mac
+          path: build/installer/TOXN-*-mac.pkg
           retention-days: 30
 
   windows:
@@ -126,7 +126,7 @@ jobs:
       - name: Build
         run: cmake --build build --config Release
       - name: Sound tests
-        run: .\build\GrwlDspTests_artefacts\Release\GrwlDspTests.exe
+        run: .\build\ToxnDspTests_artefacts\Release\ToxnDspTests.exe
       - name: Sign the plugin and app
         if: env.HAS_WIN_CERT == 'true'
         shell: pwsh
@@ -137,14 +137,14 @@ jobs:
           [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WIN_CERT_PFX))
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
           & $signtool.FullName sign /f cert.pfx /p $env:WIN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
-            "build\GRWL_artefacts\Release\VST3\GRWL.vst3\Contents\x86_64-win\GRWL.vst3" `
-            "build\GRWL_artefacts\Release\Standalone\GRWL.exe"
+            "build\TOXN_artefacts\Release\VST3\TOXN.vst3\Contents\x86_64-win\TOXN.vst3" `
+            "build\TOXN_artefacts\Release\Standalone\TOXN.exe"
           Remove-Item cert.pfx
       - name: Build the installer
         shell: pwsh
         run: |
-          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(GRWL VERSION ([0-9.]+)').Matches[0].Groups[1].Value
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyVersion=$version" "/DBuildDir=$PWD\build" installer\windows\GRWL.iss
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(TOXN VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyVersion=$version" "/DBuildDir=$PWD\build" installer\windows\TOXN.iss
       - name: Sign the installer
         if: env.HAS_WIN_CERT == 'true'
         shell: pwsh
@@ -154,13 +154,13 @@ jobs:
         run: |
           [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WIN_CERT_PFX))
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
-          Get-ChildItem build\installer\GRWL-*-windows.exe | ForEach-Object {
+          Get-ChildItem build\installer\TOXN-*-windows.exe | ForEach-Object {
             & $signtool.FullName sign /f cert.pfx /p $env:WIN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $_.FullName }
           Remove-Item cert.pfx
       - uses: actions/upload-artifact@v4
         with:
-          name: GRWL-windows
-          path: build/installer/GRWL-*-windows.exe
+          name: TOXN-windows
+          path: build/installer/TOXN-*-windows.exe
           retention-days: 30
 
   release:
@@ -178,5 +178,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" \
-            --title "GRWL ${GITHUB_REF_NAME#v}" \
-            --notes "Mac: GRWL-*-mac.pkg (Apple Silicon and Intel). Windows: GRWL-*-windows.exe (64-bit). See INSTALL.md for first-time install steps."
+            --title "TOXN ${GITHUB_REF_NAME#v}" \
+            --notes "Mac: TOXN-*-mac.pkg (Apple Silicon and Intel). Windows: TOXN-*-windows.exe (64-bit). See INSTALL.md for first-time install steps."

@@ -1,8 +1,8 @@
 #pragma once
-// GRWL - factory presets. Each one lists only what differs from the defaults.
+// TOXN - factory presets. Each one lists only what differs from the defaults.
 #include "ParamDefs.h"
 
-namespace grwl
+namespace toxn
 {
 struct FactoryPreset
 {
@@ -125,4 +125,4 @@ inline const std::vector<FactoryPreset>& factoryPresets()
     }();
     return list;
 }
-} // namespace grwl
+} // namespace toxn

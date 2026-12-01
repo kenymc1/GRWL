@@ -1,11 +1,11 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "GrwlLookAndFeel.h"
+#include "ToxnLookAndFeel.h"
 
-namespace grwl::ui
+namespace toxn::ui
 {
 using APVTS = juce::AudioProcessorValueTreeState;
-using LnF = GrwlLookAndFeel;
+using LnF = ToxnLookAndFeel;
 const ParamDef& def (const std::string& id);
 
 /** A rotary knob bound to one parameter: title above, value below. */
@@ -91,6 +91,6 @@ private:
     std::unique_ptr<juce::ParameterAttachment> attach;
 };
 
-/** Makes a TextButton look like a chip in the GRWL style. */
+/** Makes a TextButton look like a chip in the TOXN style. */
 void styleChip (juce::Button& b, float fontSize = 0.0f, bool dark = true);
-} // namespace grwl::ui
+} // namespace toxn::ui

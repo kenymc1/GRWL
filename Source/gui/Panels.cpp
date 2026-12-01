@@ -2,7 +2,7 @@
 #include "PluginProcessor.h"
 #include "dsp/Modules.h"
 
-namespace grwl::ui
+namespace toxn::ui
 {
 namespace
 {
@@ -61,7 +61,7 @@ void BoardPanel::putKnob (Knob& k, float cx, float titleY, float r, float width)
 }
 
 //==============================================================================
-ChainTiles::ChainTiles (GrwlAudioProcessor& p, std::function<void (int)> cb) : proc (p), onSelect (std::move (cb))
+ChainTiles::ChainTiles (ToxnAudioProcessor& p, std::function<void (int)> cb) : proc (p), onSelect (std::move (cb))
 {
     for (int m = 1; m < kNumModules; ++m) power.add (new PowerButton (p.apvts, moduleOnId (m)));
     selected = p.getSelectedModule();
@@ -301,7 +301,7 @@ void graphFrame (juce::Graphics& g, juce::Rectangle<float> r)
 class CoreEditor final : public ModuleEditor
 {
 public:
-    explicit CoreEditor (GrwlAudioProcessor& p)
+    explicit CoreEditor (ToxnAudioProcessor& p)
         : ModuleEditor (p, kCore), wave (p.apvts, "osc_wave"), lengthMode (p.apvts, "amp_mode", { "808 DECAY", "HOLD" }),
           subOct (p.apvts, "sub_oct", { "SAME", "-1 OCT" }),
           shape (p.apvts, "osc_shape"), decay (p.apvts, "amp_decay"), drop (p.apvts, "drop_amt"),
@@ -398,7 +398,7 @@ private:
 class GritEditor final : public ModuleEditor
 {
 public:
-    explicit GritEditor (GrwlAudioProcessor& p)
+    explicit GritEditor (ToxnAudioProcessor& p)
         : ModuleEditor (p, kGrit), order (p.apvts, "grit_order", { "1 > 2 > 3", "PARALLEL" }, true), clean (p.apvts, "grit_clean", "LOW END")
     {
         blurb = "Three distortions in a row. Stack them for screech, or keep one for warm growl.";
@@ -461,7 +461,7 @@ private:
 class TalkEditor final : public ModuleEditor
 {
 public:
-    explicit TalkEditor (GrwlAudioProcessor& p)
+    explicit TalkEditor (ToxnAudioProcessor& p)
         : ModuleEditor (p, kTalk), mode (p.apvts, "talk_mode", { "VOWEL", "COMB", "VOWEL + COMB" }, true),
           vowel (p.apvts, "talk_vowel", "VOWEL"), comb (p.apvts, "comb_tune", "TUNE"), mix (p.apvts, "talk_mix", "MIX"),
           size (p.apvts, "talk_size", "MOUTH"), reso (p.apvts, "talk_reso", "RESO"), fb (p.apvts, "comb_fb", "FEEDBACK"),
@@ -568,7 +568,7 @@ private:
 class MoveEditor final : public ModuleEditor
 {
 public:
-    explicit MoveEditor (GrwlAudioProcessor& p)
+    explicit MoveEditor (ToxnAudioProcessor& p)
         : ModuleEditor (p, kMove), start (p.apvts, "move_retrig", { "SONG", "EACH NOTE" }, true),
           lines (p.apvts, "move_shape", { "SMOOTH", "LINE", "STEP" }), rate (p.apvts, "move_rate"),
           toVowel (p.apvts, "move_to_vowel", "VOWEL"), toGrit (p.apvts, "move_to_grit", "GRIT"), toPitch (p.apvts, "move_to_pitch", "PITCH"),
@@ -648,7 +648,7 @@ private:
 class SquashEditor final : public ModuleEditor
 {
 public:
-    explicit SquashEditor (GrwlAudioProcessor& p)
+    explicit SquashEditor (ToxnAudioProcessor& p)
         : ModuleEditor (p, kSquash), amt (p.apvts, "squash_amt", "SQUASH"), up (p.apvts, "squash_up", "UP"), time (p.apvts, "squash_time", "TIME"),
           low (p.apvts, "squash_low", "LOW"), mid (p.apvts, "squash_mid", "MID"), high (p.apvts, "squash_high", "HIGH")
     {
@@ -725,7 +725,7 @@ private:
 class PrintEditor final : public ModuleEditor, public juce::TooltipClient
 {
 public:
-    explicit PrintEditor (GrwlAudioProcessor& p)
+    explicit PrintEditor (ToxnAudioProcessor& p)
         : ModuleEditor (p, kPrint), play (p.apvts, "print_on", "PLAY PRINT"), loop (p.apvts, "print_loop", "LOOP"),
           length (p.apvts, "print_len", { "1 BEAT", "2 BEATS", "1 BAR", "2 BARS" })
     {
@@ -830,7 +830,7 @@ private:
     float seconds = 0.0f, playhead = -1.0f;
 };
 
-std::unique_ptr<ModuleEditor> makeModuleEditor (GrwlAudioProcessor& p, int m)
+std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor& p, int m)
 {
     switch (m)
     {
@@ -844,7 +844,7 @@ std::unique_ptr<ModuleEditor> makeModuleEditor (GrwlAudioProcessor& p, int m)
 }
 
 //============================================================================== MASTER
-MasterPanel::MasterPanel (GrwlAudioProcessor& p)
+MasterPanel::MasterPanel (ToxnAudioProcessor& p)
     : proc (p), mangle (p.apvts, "mangle"), mono (p.apvts, "mono_below", "SUB MONO"), width (p.apvts, "width"), clip (p.apvts, "clip")
 {
     mangle.showTitle = false; mangle.showValue = false;
@@ -893,7 +893,7 @@ void MasterPanel::paintBoard (juce::Graphics& g)
 }
 
 //============================================================================== 808 CORE
-CorePanel::CorePanel (GrwlAudioProcessor& p)
+CorePanel::CorePanel (ToxnAudioProcessor& p)
     : proc (p), wave (p.apvts, "osc_wave", { "SINE", "TRI", "SQR", "SAW", "FM" }),
       decay (p.apvts, "amp_decay", "DECAY"), drop (p.apvts, "drop_amt", "DROP"), time (p.apvts, "drop_time", "TIME"),
       click (p.apvts, "click", "CLICK"), sub (p.apvts, "sub_level", "SUB")
@@ -929,7 +929,7 @@ void CorePanel::resized()
 }
 
 //============================================================================== MOVE lane
-MoveLane::MoveLane (GrwlAudioProcessor& p) : proc (p) {}
+MoveLane::MoveLane (ToxnAudioProcessor& p) : proc (p) {}
 
 MoveLane::~MoveLane()
 {
@@ -1080,4 +1080,4 @@ void MoveLane::paintBoard (juce::Graphics& g)
         g.fillRect (px, L.getY() + 2.0f, 1.0f, L.getHeight() - 4.0f);
     }
 }
-} // namespace grwl::ui
+} // namespace toxn::ui

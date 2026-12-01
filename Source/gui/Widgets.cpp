@@ -1,6 +1,6 @@
 #include "Widgets.h"
 
-namespace grwl::ui
+namespace toxn::ui
 {
 const ParamDef& def (const std::string& id)
 {
@@ -169,4 +169,4 @@ void PowerButton::paint (juce::Graphics& g)
     }
     drawPower (g, c, on ? t.acc : (isMouseOver() ? col::label : juce::Colour (80, 80, 92)));
 }
-} // namespace grwl::ui
+} // namespace toxn::ui

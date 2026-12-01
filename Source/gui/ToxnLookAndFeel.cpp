@@ -1,7 +1,7 @@
-#include "GrwlLookAndFeel.h"
+#include "ToxnLookAndFeel.h"
 #include "BinaryData.h"
 
-namespace grwl::ui
+namespace toxn::ui
 {
 juce::Colour Theme::dim (float k) const { return acc.interpolatedWith (col::bg, k); }
 
@@ -17,17 +17,17 @@ const Theme& col::theme (int i)
 
 const Theme& themeOf (const juce::Component& c)
 {
-    if (auto* l = dynamic_cast<GrwlLookAndFeel*> (&c.getLookAndFeel())) return l->theme();
+    if (auto* l = dynamic_cast<ToxnLookAndFeel*> (&c.getLookAndFeel())) return l->theme();
     return col::theme (0);
 }
 
-GrwlLookAndFeel::GrwlLookAndFeel()
+ToxnLookAndFeel::ToxnLookAndFeel()
 {
     if (auto tf = typeface (Weight::regular)) setDefaultSansSerifTypeface (tf);
     setTheme (0);
 }
 
-void GrwlLookAndFeel::setTheme (int index)
+void ToxnLookAndFeel::setTheme (int index)
 {
     themeIndex = juce::jlimit (0, col::numThemes - 1, index);
     const auto& t = theme();
@@ -54,7 +54,7 @@ void GrwlLookAndFeel::setTheme (int index)
     setColour (juce::CaretComponent::caretColourId, t.hi);
 }
 
-juce::Typeface::Ptr GrwlLookAndFeel::typeface (Weight w)
+juce::Typeface::Ptr ToxnLookAndFeel::typeface (Weight w)
 {
     static juce::Typeface::Ptr faces[5];
     auto& f = faces[(int) w];
@@ -72,7 +72,7 @@ juce::Typeface::Ptr GrwlLookAndFeel::typeface (Weight w)
     return f;
 }
 
-juce::Font GrwlLookAndFeel::inter (Weight w, float size, float tracking)
+juce::Font ToxnLookAndFeel::inter (Weight w, float size, float tracking)
 {
     auto tf = typeface (w);
     auto o = tf != nullptr ? juce::FontOptions (tf) : juce::FontOptions();
@@ -83,7 +83,7 @@ juce::Font GrwlLookAndFeel::inter (Weight w, float size, float tracking)
 
 float text (juce::Graphics& g, float x, float y, const juce::String& t, juce::Colour c, float size, W w, int align, float tracking)
 {
-    const auto f = GrwlLookAndFeel::inter (w, size, tracking);
+    const auto f = ToxnLookAndFeel::inter (w, size, tracking);
     const float tw = juce::GlyphArrangement::getStringWidth (f, t);
     const float left = align < 0 ? x : (align == 0 ? x - tw * 0.5f : x - tw);
     g.setColour (c);
@@ -148,7 +148,7 @@ void segMeter (juce::Graphics& g, juce::Rectangle<float> r, float level, int n, 
 }
 
 //==============================================================================
-void GrwlLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s)
+void ToxnLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s)
 {
     const auto& t = theme();
     const bool grey = (bool) s.getProperties().getWithDefault ("grey", false);
@@ -198,7 +198,7 @@ void GrwlLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
                   juce::AffineTransform::rotation (angle).translated (c.x, c.y));
 }
 
-void GrwlLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& base, bool over, bool down)
+void ToxnLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& base, bool over, bool down)
 {
     const auto& t = theme();
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
@@ -223,7 +223,7 @@ void GrwlLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, 
     juce::ignoreUnused (base);
 }
 
-void GrwlLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
+void ToxnLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
     g.setFont (getTextButtonFont (b, b.getHeight()));
     const auto c = b.getToggleState() ? juce::Colour (18, 12, 14) : juce::Colour (190, 190, 200);
@@ -233,22 +233,22 @@ void GrwlLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bo
     g.drawFittedText (b.getButtonText(), area, juce::Justification::centred, 1, 0.8f);
 }
 
-juce::Font GrwlLookAndFeel::getTextButtonFont (juce::TextButton& b, int h)
+juce::Font ToxnLookAndFeel::getTextButtonFont (juce::TextButton& b, int h)
 {
     const float sz = (float) b.getProperties().getWithDefault ("fontSize", 0.0);
     return inter (b.getToggleState() ? Weight::extraBold : Weight::bold, sz > 0.0f ? sz : std::min (11.0f, (float) h * 0.45f));
 }
 
-juce::Font GrwlLookAndFeel::getPopupMenuFont() { return inter (Weight::medium, 11.0f); }
+juce::Font ToxnLookAndFeel::getPopupMenuFont() { return inter (Weight::medium, 11.0f); }
 
-void GrwlLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int w, int h)
+void ToxnLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int w, int h)
 {
     g.fillAll (col::panel2);
     g.setColour (theme().acc.withAlpha (0.5f));
     g.drawRect (0, 0, w, h, 1);
 }
 
-juce::Rectangle<int> GrwlLookAndFeel::getTooltipBounds (const juce::String& t, juce::Point<int> pos, juce::Rectangle<int> parent)
+juce::Rectangle<int> ToxnLookAndFeel::getTooltipBounds (const juce::String& t, juce::Point<int> pos, juce::Rectangle<int> parent)
 {
     juce::AttributedString s; s.append (t, inter (Weight::regular, 10.5f), col::text);
     juce::TextLayout tl; tl.createLayoutWithBalancedLineLengths (s, 280.0f);
@@ -257,7 +257,7 @@ juce::Rectangle<int> GrwlLookAndFeel::getTooltipBounds (const juce::String& t, j
                                  pos.y > parent.getCentreY() ? pos.y - (h + 6) : pos.y + 18, w, h).constrainedWithin (parent);
 }
 
-void GrwlLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& t, int w, int h)
+void ToxnLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& t, int w, int h)
 {
     auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h);
     g.setColour (col::panel2); g.fillRoundedRectangle (r, 6.0f);
@@ -266,4 +266,4 @@ void GrwlLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& t, int
     juce::TextLayout tl; tl.createLayoutWithBalancedLineLengths (s, 280.0f);
     tl.draw (g, r.reduced (10.0f, 7.0f));
 }
-} // namespace grwl::ui
+} // namespace toxn::ui

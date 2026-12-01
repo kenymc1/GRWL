@@ -1,12 +1,12 @@
 #pragma once
-// GRWL - every parameter, its range, default and the plain-language tooltip shown when you hover it.
+// TOXN - every parameter, its range, default and the plain-language tooltip shown when you hover it.
 // One table drives the plugin, the screen, presets and ROLL.
 #include <array>
 #include <string>
 #include <vector>
 #include <algorithm>
 
-namespace grwl
+namespace toxn
 {
 constexpr int kNumStages = 3;     // GRIT stages
 constexpr int kMovePoints = 16;   // points on the MOVE shape
@@ -152,8 +152,8 @@ inline const std::vector<ParamDef>& paramDefs()
            "Pushes every module at once. 50% plays them as you set them, 0% is the clean 808, 100% is twice as hard.");
         F ("mono_below", "Sub Mono", 0, 400, 120, "Hz", "Keeps everything below this frequency in mono, so the low end is solid on any system.", 150);
         F ("width", "Width", 0, 100, 30, "%", "Spreads the grit and talk above SUB MONO across the speakers.");
-        C ("clip", "Clip", { "Off", "Soft", "Hard" }, 1, "A last clipper so GRWL never goes over 0 dB. SOFT is smooth, HARD is louder and rougher.");
-        F ("out_gain", "Output", -24, 12, 0, "dB", "Level coming out of GRWL.");
+        C ("clip", "Clip", { "Off", "Soft", "Hard" }, 1, "A last clipper so TOXN never goes over 0 dB. SOFT is smooth, HARD is louder and rougher.");
+        F ("out_gain", "Output", -24, 12, 0, "dB", "Level coming out of TOXN.");
         return d;
     }();
     return defs;
@@ -170,4 +170,4 @@ inline const char* moduleOnId (int m) { static const char* k[] = { "", "grit_on"
 
 /** The vowel name nearest to a TALK vowel value (0..1). */
 inline const char* vowelName (float v) { static const char* k[] = { "A", "E", "I", "O", "U" }; return k[std::clamp ((int) std::lround (v * 4.0f), 0, 4)]; }
-} // namespace grwl
+} // namespace toxn

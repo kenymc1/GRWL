@@ -3,9 +3,9 @@
 #include <juce_dsp/juce_dsp.h>
 #include "Widgets.h"
 
-class GrwlAudioProcessor;
+class ToxnAudioProcessor;
 
-namespace grwl::ui
+namespace toxn::ui
 {
 /** The big display at the top left. Four looks, picked with the pills at its top right and saved with the session:
     WAVE (one hit of the 808 after the chain, with the pitch drop drawn over it), HEAT (spectrum bars),
@@ -14,7 +14,7 @@ namespace grwl::ui
 class TopDisplay final : public juce::Component, public juce::TooltipClient
 {
 public:
-    explicit TopDisplay (GrwlAudioProcessor&);
+    explicit TopDisplay (ToxnAudioProcessor&);
 
     /** Called by the editor about 30 times a second. */
     void update();
@@ -48,7 +48,7 @@ private:
     void paintPrism (juce::Graphics&);
     void paintWaterfall (juce::Graphics&);
 
-    GrwlAudioProcessor& proc;
+    ToxnAudioProcessor& proc;
     int mode = wave;
     int lutTheme = -1;
 
@@ -78,7 +78,7 @@ private:
 class TalkPad final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit TalkPad (GrwlAudioProcessor&);
+    explicit TalkPad (ToxnAudioProcessor&);
     ~TalkPad() override;
     void update();
     void paint (juce::Graphics&) override;
@@ -90,11 +90,11 @@ private:
     juce::Rectangle<float> padArea() const;   // board coordinates
     void setFrom (juce::Point<float> boardPos);
 
-    GrwlAudioProcessor& proc;
+    ToxnAudioProcessor& proc;
     juce::RangedAudioParameter* vowel;
     juce::RangedAudioParameter* size;
     bool dragging = false;
     std::array<juce::Point<float>, 28> trail {};
     int trailHead = 0, trailCount = 0;
 };
-} // namespace grwl::ui
+} // namespace toxn::ui

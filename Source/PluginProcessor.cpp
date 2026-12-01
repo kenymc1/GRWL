@@ -2,7 +2,7 @@
 #include "PluginEditor.h"
 #include "Presets.h"
 
-using namespace grwl;
+using namespace toxn;
 
 static juce::String formatValue (const ParamDef& d, float v)
 {
@@ -16,7 +16,7 @@ static juce::String formatValue (const ParamDef& d, float v)
     return juce::String (v, 2);
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout GrwlAudioProcessor::createLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout ToxnAudioProcessor::createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     for (const auto& d : paramDefs())
@@ -57,9 +57,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout GrwlAudioProcessor::createLa
     return layout;
 }
 
-GrwlAudioProcessor::GrwlAudioProcessor()
+ToxnAudioProcessor::ToxnAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "GRWL", createLayout())
+      apvts (*this, nullptr, "TOXN", createLayout())
 {
     for (const auto& d : paramDefs())
     {
@@ -69,23 +69,23 @@ GrwlAudioProcessor::GrwlAudioProcessor()
     refreshUserPresets();
 }
 
-GrwlAudioProcessor::~GrwlAudioProcessor()
+ToxnAudioProcessor::~ToxnAudioProcessor()
 {
     for (const auto& d : paramDefs()) apvts.getParameter (d.id)->removeListener (this);
 }
 
-bool GrwlAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool ToxnAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
     return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
 }
 
-void GrwlAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void ToxnAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, std::max (32, samplesPerBlock));
 }
 
-EngineParams GrwlAudioProcessor::readParams() const
+EngineParams ToxnAudioProcessor::readParams() const
 {
     auto v = [this] (const std::string& id) { return p (id)->load(); };
     auto b = [&v] (const std::string& id) { return v (id) > 0.5f; };
@@ -131,7 +131,7 @@ EngineParams GrwlAudioProcessor::readParams() const
     return e;
 }
 
-void GrwlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void ToxnAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
@@ -150,7 +150,7 @@ void GrwlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 }
 
 //==============================================================================
-void GrwlAudioProcessor::setParamPlain (const juce::String& id, float plain)
+void ToxnAudioProcessor::setParamPlain (const juce::String& id, float plain)
 {
     if (auto* param = apvts.getParameter (id))
     {
@@ -160,19 +160,19 @@ void GrwlAudioProcessor::setParamPlain (const juce::String& id, float plain)
     }
 }
 
-void GrwlAudioProcessor::beginBulkEdit()
+void ToxnAudioProcessor::beginBulkEdit()
 {
     if (gestureDepth++ == 0) gestureStart = captureValues();
 }
 
-void GrwlAudioProcessor::endBulkEdit()
+void ToxnAudioProcessor::endBulkEdit()
 {
     if (gestureDepth > 0 && --gestureDepth == 0) pushUndo (std::move (gestureStart));
 }
 
 //==============================================================================
 // Undo and redo keep whole settings, so one step puts back a knob move, a preset, ROLL or a snapshot.
-GrwlAudioProcessor::Values GrwlAudioProcessor::captureValues() const
+ToxnAudioProcessor::Values ToxnAudioProcessor::captureValues() const
 {
     Values v;
     v.reserve (paramDefs().size());
@@ -180,7 +180,7 @@ GrwlAudioProcessor::Values GrwlAudioProcessor::captureValues() const
     return v;
 }
 
-void GrwlAudioProcessor::applyValues (const Values& v, bool keepLevels)
+void ToxnAudioProcessor::applyValues (const Values& v, bool keepLevels)
 {
     const auto& defs = paramDefs();
     if (v.size() != defs.size()) return;
@@ -194,7 +194,7 @@ void GrwlAudioProcessor::applyValues (const Values& v, bool keepLevels)
     applyingBulk = false;
 }
 
-void GrwlAudioProcessor::applyPresetValues (const std::vector<std::pair<std::string, float>>& values)
+void ToxnAudioProcessor::applyPresetValues (const std::vector<std::pair<std::string, float>>& values)
 {
     Values v;
     for (const auto& d : paramDefs())
@@ -206,7 +206,7 @@ void GrwlAudioProcessor::applyPresetValues (const std::vector<std::pair<std::str
     applyValues (v, true);
 }
 
-void GrwlAudioProcessor::pushUndo (Values before, juce::String beforeName)
+void ToxnAudioProcessor::pushUndo (Values before, juce::String beforeName)
 {
     if (before == captureValues()) return;
     undoStack.push_back ({ std::move (before), beforeName.isNotEmpty() ? beforeName : getPresetName() });
@@ -214,7 +214,7 @@ void GrwlAudioProcessor::pushUndo (Values before, juce::String beforeName)
     redoStack.clear();
 }
 
-void GrwlAudioProcessor::parameterGestureChanged (int, bool starting)
+void ToxnAudioProcessor::parameterGestureChanged (int, bool starting)
 {
     if (applyingBulk || ! juce::MessageManager::existsAndIsCurrentThread()) return;
     if (starting)
@@ -225,7 +225,7 @@ void GrwlAudioProcessor::parameterGestureChanged (int, bool starting)
         pushUndo (std::move (gestureStart));
 }
 
-void GrwlAudioProcessor::undo()
+void ToxnAudioProcessor::undo()
 {
     if (undoStack.empty()) return;
     redoStack.push_back ({ captureValues(), getPresetName() });
@@ -235,7 +235,7 @@ void GrwlAudioProcessor::undo()
     apvts.state.setProperty ("presetName", e.name, nullptr);
 }
 
-void GrwlAudioProcessor::redo()
+void ToxnAudioProcessor::redo()
 {
     if (redoStack.empty()) return;
     undoStack.push_back ({ captureValues(), getPresetName() });
@@ -246,22 +246,22 @@ void GrwlAudioProcessor::redo()
 }
 
 //==============================================================================
-juce::File GrwlAudioProcessor::presetFolder()
+juce::File ToxnAudioProcessor::presetFolder()
 {
    #if JUCE_MAC
-    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Presets/McEastland Media Group/GRWL");
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Presets/McEastland Media Group/TOXN");
    #else
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("McEastland Media Group/GRWL/Presets");
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("McEastland Media Group/TOXN/Presets");
    #endif
 }
 
-void GrwlAudioProcessor::refreshUserPresets()
+void ToxnAudioProcessor::refreshUserPresets()
 {
     presets.clear();
     const auto& f = factoryPresets();
     for (int i = 0; i < (int) f.size(); ++i)
         presets.push_back ({ f[(size_t) i].name, f[(size_t) i].category, f[(size_t) i].tag, i, {} });
-    auto files = presetFolder().findChildFiles (juce::File::findFiles, false, "*.grwlpreset");
+    auto files = presetFolder().findChildFiles (juce::File::findFiles, false, "*.toxnpreset");
     files.sort();
     for (const auto& file : files)
         if (auto xml = juce::XmlDocument::parse (file))
@@ -269,21 +269,21 @@ void GrwlAudioProcessor::refreshUserPresets()
                                  xml->getStringAttribute ("tag", "YOUR PRESET"), -1, file });
 }
 
-int GrwlAudioProcessor::getPresetIndex() const
+int ToxnAudioProcessor::getPresetIndex() const
 {
     const auto name = getPresetName();
     for (int i = 0; i < (int) presets.size(); ++i) if (presets[(size_t) i].name == name) return i;
     return -1;
 }
 
-juce::String GrwlAudioProcessor::getPresetTag() const
+juce::String ToxnAudioProcessor::getPresetTag() const
 {
     const int i = getPresetIndex();
     if (i >= 0) return presets[(size_t) i].tag;
     return getPresetName().startsWith ("ROLL") ? "ROLLED" : "EDITED";
 }
 
-void GrwlAudioProcessor::loadPreset (int index)
+void ToxnAudioProcessor::loadPreset (int index)
 {
     if (index < 0 || index >= (int) presets.size()) return;
     const auto& pr = presets[(size_t) index];
@@ -302,7 +302,7 @@ void GrwlAudioProcessor::loadPreset (int index)
     pushUndo (before, beforeName);
 }
 
-void GrwlAudioProcessor::stepPreset (int delta)
+void ToxnAudioProcessor::stepPreset (int delta)
 {
     if (presets.empty()) return;
     const int n = (int) presets.size();
@@ -311,13 +311,13 @@ void GrwlAudioProcessor::stepPreset (int delta)
     loadPreset (i);
 }
 
-juce::String GrwlAudioProcessor::saveUserPreset (const juce::String& rawName)
+juce::String ToxnAudioProcessor::saveUserPreset (const juce::String& rawName)
 {
     const auto name = rawName.trim();
     if (name.isEmpty()) return "Give the preset a name first.";
     const auto folder = presetFolder();
     if (! folder.createDirectory()) return "Couldn't create the preset folder " + folder.getFullPathName();
-    juce::XmlElement xml ("GrwlPreset");
+    juce::XmlElement xml ("ToxnPreset");
     xml.setAttribute ("name", name);
     const bool tearout = p ("talk_on")->load() > 0.5f || p ("move_on")->load() > 0.5f;
     xml.setAttribute ("tag", tearout ? "YOUR TEAROUT" : "YOUR 808");
@@ -329,14 +329,14 @@ juce::String GrwlAudioProcessor::saveUserPreset (const juce::String& rawName)
         e->setAttribute ("id", juce::String (d.id));
         e->setAttribute ("value", (double) p (d.id)->load());
     }
-    const auto file = folder.getChildFile (juce::File::createLegalFileName (name) + ".grwlpreset");
+    const auto file = folder.getChildFile (juce::File::createLegalFileName (name) + ".toxnpreset");
     if (! xml.writeTo (file)) return "Couldn't write " + file.getFullPathName();
     refreshUserPresets();
     apvts.state.setProperty ("presetName", name, nullptr);
     return {};
 }
 
-void GrwlAudioProcessor::rollPreset()
+void ToxnAudioProcessor::rollPreset()
 {
     // a random factory preset as a starting point, then its mangling knobs nudged and now and then a GRIT type swapped
     const auto before = captureValues();
@@ -370,7 +370,7 @@ void GrwlAudioProcessor::rollPreset()
 
 //==============================================================================
 // Snapshots: four complete settings you can flip between. The active one follows your edits.
-juce::ValueTree GrwlAudioProcessor::snapshotTree (int i, bool create)
+juce::ValueTree ToxnAudioProcessor::snapshotTree (int i, bool create)
 {
     auto snaps = apvts.state.getChildWithName ("SNAPSHOTS");
     if (! snaps.isValid())
@@ -387,9 +387,9 @@ juce::ValueTree GrwlAudioProcessor::snapshotTree (int i, bool create)
     return c;
 }
 
-bool GrwlAudioProcessor::snapshotHasData (int i) const
+bool ToxnAudioProcessor::snapshotHasData (int i) const
 {
-    return const_cast<GrwlAudioProcessor*> (this)->snapshotTree (i, false).isValid();
+    return const_cast<ToxnAudioProcessor*> (this)->snapshotTree (i, false).isValid();
 }
 
 static void storeSnapshot (juce::ValueTree t, int slot, const std::vector<float>& v, const juce::String& presetName)
@@ -401,7 +401,7 @@ static void storeSnapshot (juce::ValueTree t, int slot, const std::vector<float>
     t.setProperty ("presetName", presetName, nullptr);
 }
 
-void GrwlAudioProcessor::selectSnapshot (int i)
+void ToxnAudioProcessor::selectSnapshot (int i)
 {
     i = juce::jlimit (0, 3, i);
     const int cur = getActiveSnapshot();
@@ -421,21 +421,21 @@ void GrwlAudioProcessor::selectSnapshot (int i)
     pushUndo (now, nowName);
 }
 
-void GrwlAudioProcessor::copySnapshotTo (int i)
+void ToxnAudioProcessor::copySnapshotTo (int i)
 {
     i = juce::jlimit (0, 3, i);
     storeSnapshot (snapshotTree (i, true), i, captureValues(), getPresetName());
 }
 
 //==============================================================================
-void GrwlAudioProcessor::setPrint (std::shared_ptr<const PrintData> pd)
+void ToxnAudioProcessor::setPrint (std::shared_ptr<const PrintData> pd)
 {
     keepAlive[1] = keepAlive[0];
     keepAlive[0] = engine.getPrint();
     engine.setPrint (std::move (pd));
 }
 
-void GrwlAudioProcessor::printSound()
+void ToxnAudioProcessor::printSound()
 {
     const double rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     auto pd = Engine::renderPrint (readParams(), rate, (double) engine.bpm.load(), engine.getPrint());
@@ -443,13 +443,13 @@ void GrwlAudioProcessor::printSound()
     if (p ("print_on")->load() < 0.5f) setParamPlain ("print_on", 1.0f);
 }
 
-void GrwlAudioProcessor::clearPrint()
+void ToxnAudioProcessor::clearPrint()
 {
     setPrint (nullptr);
     if (p ("print_on")->load() > 0.5f) setParamPlain ("print_on", 0.0f);
 }
 
-void GrwlAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+void ToxnAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("pluginVersion", JucePlugin_VersionString, nullptr);
@@ -470,7 +470,7 @@ void GrwlAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
-void GrwlAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+void ToxnAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
@@ -499,6 +499,6 @@ void GrwlAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
         }
 }
 
-juce::AudioProcessorEditor* GrwlAudioProcessor::createEditor() { return new GrwlAudioProcessorEditor (*this); }
+juce::AudioProcessorEditor* ToxnAudioProcessor::createEditor() { return new ToxnAudioProcessorEditor (*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new GrwlAudioProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ToxnAudioProcessor(); }

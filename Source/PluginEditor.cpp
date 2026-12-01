@@ -1,14 +1,14 @@
 #include "PluginEditor.h"
 
-using namespace grwl;
-using namespace grwl::ui;
+using namespace toxn;
+using namespace toxn::ui;
 
 namespace
 {
 juce::Colour rgb (int r, int g, int b, float a = 1.0f) { return juce::Colour ((juce::uint8) r, (juce::uint8) g, (juce::uint8) b, a); }
 }
 
-GrwlAudioProcessorEditor::GrwlAudioProcessorEditor (GrwlAudioProcessor& p)
+ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     : AudioProcessorEditor (&p), proc (p),
       voice (p.apvts, "voice_mode", { "MONO", "POLY" }),
       glide (p.apvts, "glide", "GLIDE"), bend (p.apvts, "bend", "BEND"), output (p.apvts, "out_gain", "OUTPUT"),
@@ -65,7 +65,7 @@ GrwlAudioProcessorEditor::GrwlAudioProcessorEditor (GrwlAudioProcessor& p)
     startTimerHz (30);
 }
 
-GrwlAudioProcessorEditor::~GrwlAudioProcessorEditor()
+ToxnAudioProcessorEditor::~ToxnAudioProcessorEditor()
 {
     stopTimer();
     keyTray.setLookAndFeel (nullptr);
@@ -73,7 +73,7 @@ GrwlAudioProcessorEditor::~GrwlAudioProcessorEditor()
     setLookAndFeel (nullptr);
 }
 
-void GrwlAudioProcessorEditor::resized()
+void ToxnAudioProcessorEditor::resized()
 {
     const float s = (float) getWidth() / designW;
     board.setBounds (0, 0, designW, designH);
@@ -82,7 +82,7 @@ void GrwlAudioProcessorEditor::resized()
     keyTray.setTransform (juce::AffineTransform::scale (s));
 }
 
-void GrwlAudioProcessorEditor::setKeysShown (bool show)
+void ToxnAudioProcessorEditor::setKeysShown (bool show)
 {
     if (show == keysShown) return;
     keysShown = show;
@@ -98,9 +98,9 @@ void GrwlAudioProcessorEditor::setKeysShown (bool show)
     if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) designW / h);
 }
 
-void GrwlAudioProcessorEditor::paint (juce::Graphics& g) { g.fillAll (col::bg); }
+void ToxnAudioProcessorEditor::paint (juce::Graphics& g) { g.fillAll (col::bg); }
 
-void GrwlAudioProcessorEditor::selectModule (int m)
+void ToxnAudioProcessorEditor::selectModule (int m)
 {
     m = juce::jlimit (0, (int) kNumModules - 1, m);
     if (m == selected) return;
@@ -110,7 +110,7 @@ void GrwlAudioProcessorEditor::selectModule (int m)
     tiles.setSelected (m);
 }
 
-void GrwlAudioProcessorEditor::applyTheme (int t)
+void ToxnAudioProcessorEditor::applyTheme (int t)
 {
     t = juce::jlimit (0, col::numThemes - 1, t);
     if (proc.getTheme() != t) proc.setTheme (t);
@@ -119,7 +119,7 @@ void GrwlAudioProcessorEditor::applyTheme (int t)
     board.repaint();
 }
 
-juce::String GrwlAudioProcessorEditor::hoverText() const
+juce::String ToxnAudioProcessorEditor::hoverText() const
 {
     auto* c = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
     if (c == nullptr || ! (board.isParentOf (c) || c == &keyTray || keyTray.isParentOf (c))) return {};
@@ -132,7 +132,7 @@ juce::String GrwlAudioProcessorEditor::hoverText() const
     return {};
 }
 
-void GrwlAudioProcessorEditor::timerCallback()
+void ToxnAudioProcessorEditor::timerCallback()
 {
     // the session may have been restored while the window is open
     if (proc.getTheme() != lnf.getThemeIndex()) applyTheme (proc.getTheme());
@@ -153,7 +153,7 @@ void GrwlAudioProcessorEditor::timerCallback()
     const bool sync = e.hostSync.load();
     auto i = hoverText();
     if (i.isEmpty())
-        i = "Play GRWL from a MIDI clip. PRINT bounces the sound into a new layer so you can mangle it again. Hover over anything to learn what it does.";
+        i = "Play TOXN from a MIDI clip. PRINT bounces the sound into a new layer so you can mangle it again. Hover over anything to learn what it does.";
     if (t1 != tempoText || sync != tempoSync || i != info)
     {
         tempoText = t1; tempoSync = sync; info = i;
@@ -163,11 +163,11 @@ void GrwlAudioProcessorEditor::timerCallback()
 }
 
 //==============================================================================
-void GrwlAudioProcessorEditor::paintLogo (juce::Graphics& g)
+void ToxnAudioProcessorEditor::paintLogo (juce::Graphics& g)
 {
     const auto& t = lnf.theme();
     juce::GlyphArrangement ga;
-    ga.addLineOfText (LnF::inter (W::displayBlack, 54.0f, 0.5f), "GRWL", 0.0f, 0.0f);
+    ga.addLineOfText (LnF::inter (W::displayBlack, 54.0f, 0.5f), "TOXN", 0.0f, 0.0f);
     juce::Path text;
     ga.createPath (text);
     const auto b = text.getBounds();
@@ -186,7 +186,7 @@ void GrwlAudioProcessorEditor::paintLogo (juce::Graphics& g)
     g.setGradientFill (tg);
     g.fillPath (text);
 
-    // a torn, growling wave slicing under the name
+    // a torn, snarling wave slicing under the name
     const float x0 = 22.0f, x1 = tb.getRight() + 12.0f;
     juce::Path wave;
     for (int i = 0; i <= 160; ++i)
@@ -200,7 +200,7 @@ void GrwlAudioProcessorEditor::paintLogo (juce::Graphics& g)
     strokeGlow (g, wave, t.acc, 1.6f, 0.9f);
 }
 
-void GrwlAudioProcessorEditor::paintBoard (juce::Graphics& g)
+void ToxnAudioProcessorEditor::paintBoard (juce::Graphics& g)
 {
     const auto& t = lnf.theme();
     const float W_ = (float) designW;
@@ -274,7 +274,7 @@ void GrwlAudioProcessorEditor::paintBoard (juce::Graphics& g)
 }
 
 //==============================================================================
-int GrwlAudioProcessorEditor::ThemePicker::hit (juce::Point<float> p) const
+int ToxnAudioProcessorEditor::ThemePicker::hit (juce::Point<float> p) const
 {
     for (int i = 0; i < col::numThemes; ++i)
     {
@@ -284,7 +284,7 @@ int GrwlAudioProcessorEditor::ThemePicker::hit (juce::Point<float> p) const
     return -1;
 }
 
-void GrwlAudioProcessorEditor::ThemePicker::paint (juce::Graphics& g)
+void ToxnAudioProcessorEditor::ThemePicker::paint (juce::Graphics& g)
 {
     const int cur = ed.lnf.getThemeIndex();
     const float cy = (float) getHeight() * 0.5f;
@@ -306,20 +306,20 @@ void GrwlAudioProcessorEditor::ThemePicker::paint (juce::Graphics& g)
     }
 }
 
-void GrwlAudioProcessorEditor::ThemePicker::mouseUp (const juce::MouseEvent& e)
+void ToxnAudioProcessorEditor::ThemePicker::mouseUp (const juce::MouseEvent& e)
 {
     const int h = hit (e.position);
     if (h >= 0) ed.applyTheme (h);
 }
 
-void GrwlAudioProcessorEditor::ThemePicker::mouseMove (const juce::MouseEvent& e)
+void ToxnAudioProcessorEditor::ThemePicker::mouseMove (const juce::MouseEvent& e)
 {
     const int h = hit (e.position);
     if (h != hover) { hover = h; repaint(); }
 }
 
-juce::String GrwlAudioProcessorEditor::ThemePicker::getTooltip()
+juce::String ToxnAudioProcessorEditor::ThemePicker::getTooltip()
 {
     const int h = hover >= 0 ? hover : ed.lnf.getThemeIndex();
-    return juce::String ("COLOR: ") + col::theme (h).name + ". Click a swatch to change GRWL's colors. It is saved with your session.";
+    return juce::String ("COLOR: ") + col::theme (h).name + ". Click a swatch to change TOXN's colors. It is saved with your session.";
 }

@@ -1,5 +1,5 @@
-// GRWL - loads the built GRWL.vst3 the way a DAW does and plays it from MIDI.
-// Usage: GrwlHostTest /path/to/GRWL.vst3
+// TOXN - loads the built TOXN.vst3 the way a DAW does and plays it from MIDI.
+// Usage: ToxnHostTest /path/to/TOXN.vst3
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <cstdio>
@@ -15,7 +15,7 @@ static bool finite (const juce::AudioBuffer<float>& b)
     return true;
 }
 
-/** A hosted VST3's state wraps the plugin's own: pull GRWL's XML out of it, keeping the rest so it can be put back. */
+/** A hosted VST3's state wraps the plugin's own: pull TOXN's XML out of it, keeping the rest so it can be put back. */
 struct WrappedState
 {
     std::unique_ptr<juce::XmlElement> host, plugin;
@@ -88,7 +88,7 @@ static float play (juce::AudioPluginInstance& inst, double sr, int block, double
 
 int main (int argc, char** argv)
 {
-    if (argc < 2) { std::printf ("usage: GrwlHostTest GRWL.vst3\n"); return 2; }
+    if (argc < 2) { std::printf ("usage: ToxnHostTest TOXN.vst3\n"); return 2; }
     juce::ScopedJuceInitialiser_GUI gui;
     juce::AudioPluginFormatManager fm;
     fm.addFormat (new juce::VST3PluginFormat());
@@ -112,8 +112,8 @@ int main (int argc, char** argv)
         for (auto* p : inst->getParameters()) if (! p->getName (64).startsWith ("MIDI CC")) params.add (p);
         if (sr == 44100.0)
         {
-            CHECK (params.size() >= 60 && params.size() < 200, "%d GRWL parameters exposed to the host (%d with the MIDI CC ones)", params.size(), inst->getParameters().size());
-            CHECK (inst->getName() == "GRWL", "name is GRWL");
+            CHECK (params.size() >= 60 && params.size() < 200, "%d TOXN parameters exposed to the host (%d with the MIDI CC ones)", params.size(), inst->getParameters().size());
+            CHECK (inst->getName() == "TOXN", "name is TOXN");
             CHECK (inst->acceptsMidi(), "takes MIDI");
             CHECK (inst->getTotalNumInputChannels() == 0 && inst->getTotalNumOutputChannels() == 2, "no audio input, stereo out (%d in, %d out)",
                    inst->getTotalNumInputChannels(), inst->getTotalNumOutputChannels());
@@ -152,7 +152,7 @@ int main (int argc, char** argv)
                 ok = ok && finite (buf);
                 peak = std::max (peak, buf.getMagnitude (0, block));
             }
-            if (std::getenv ("GRWL_DEBUG"))
+            if (std::getenv ("TOXN_DEBUG"))
                 for (auto* q : params)
                     if (std::abs (q->getValue() - q->getDefaultValue()) > 0.001f)
                         std::printf ("    changed: %s = %s\n", q->getName (64).toRawUTF8(), q->getCurrentValueAsText().toRawUTF8());
@@ -222,7 +222,7 @@ int main (int argc, char** argv)
                 juce::MemoryBlock s0; inst->getStateInformation (s0);
                 auto ws = unwrap (s0);
                 auto* xml = ws.plugin.get();
-                CHECK (xml != nullptr && xml->hasTagName ("GRWL"), "GRWL's own state is readable XML inside the VST3 state");
+                CHECK (xml != nullptr && xml->hasTagName ("TOXN"), "TOXN's own state is readable XML inside the VST3 state");
                 if (xml != nullptr)
                 {
                     xml->setAttribute ("uiTheme", 2);

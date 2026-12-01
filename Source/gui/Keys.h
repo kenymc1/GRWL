@@ -1,14 +1,14 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
-#include "GrwlLookAndFeel.h"
+#include "ToxnLookAndFeel.h"
 
-namespace grwl::ui
+namespace toxn::ui
 {
-/** The on-screen keyboard in GRWL's colors. Click or drag to play; notes from the MIDI clip light up too. */
-class GrwlKeyboard final : public juce::MidiKeyboardComponent
+/** The on-screen keyboard in TOXN's colors. Click or drag to play; notes from the MIDI clip light up too. */
+class ToxnKeyboard final : public juce::MidiKeyboardComponent
 {
 public:
-    explicit GrwlKeyboard (juce::MidiKeyboardState& s);
+    explicit ToxnKeyboard (juce::MidiKeyboardState& s);
     void drawWhiteNote (int note, juce::Graphics&, juce::Rectangle<float> area, bool isDown, bool isOver,
                         juce::Colour line, juce::Colour text) override;
     void drawBlackNote (int note, juce::Graphics&, juce::Rectangle<float> area, bool isDown, bool isOver, juce::Colour fill) override;
@@ -16,7 +16,7 @@ public:
     juce::String getWhiteNoteText (int note) override;
 };
 
-/** The tray that drops down under GRWL's window. Laid out on a 1000-wide board, like the rest. */
+/** The tray that drops down under TOXN's window. Laid out on a 1000-wide board, like the rest. */
 class KeyTray final : public juce::Component, public juce::TooltipClient
 {
 public:
@@ -25,9 +25,9 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     juce::String getTooltip() override;
-    GrwlKeyboard& keyboard() noexcept { return keys; }
+    ToxnKeyboard& keyboard() noexcept { return keys; }
 private:
-    GrwlKeyboard keys;
+    ToxnKeyboard keys;
     std::array<juce::TextButton, 2> octave;
 };
 
@@ -46,4 +46,4 @@ public:
 private:
     bool over = false;
 };
-} // namespace grwl::ui
+} // namespace toxn::ui

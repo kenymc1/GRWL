@@ -1,18 +1,18 @@
 #pragma once
 #include "PluginProcessor.h"
-#include "gui/GrwlLookAndFeel.h"
+#include "gui/ToxnLookAndFeel.h"
 #include "gui/Widgets.h"
 #include "gui/TopDisplay.h"
 #include "gui/Panels.h"
 #include "gui/PresetBar.h"
 #include "gui/Keys.h"
 
-/** GRWL's window. Everything sits on a 1000 x 700 board that scales with the window. */
-class GrwlAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
+/** TOXN's window. Everything sits on a 1000 x 700 board that scales with the window. */
+class ToxnAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    explicit GrwlAudioProcessorEditor (GrwlAudioProcessor&);
-    ~GrwlAudioProcessorEditor() override;
+    explicit ToxnAudioProcessorEditor (ToxnAudioProcessor&);
+    ~ToxnAudioProcessorEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -29,16 +29,16 @@ private:
     class Board final : public juce::Component
     {
     public:
-        explicit Board (GrwlAudioProcessorEditor& e) : ed (e) {}
+        explicit Board (ToxnAudioProcessorEditor& e) : ed (e) {}
         void paint (juce::Graphics& g) override { ed.paintBoard (g); }
-        GrwlAudioProcessorEditor& ed;
+        ToxnAudioProcessorEditor& ed;
     };
 
     /** The three colour swatches at the bottom right. */
     class ThemePicker final : public juce::Component, public juce::TooltipClient
     {
     public:
-        explicit ThemePicker (GrwlAudioProcessorEditor& e) : ed (e) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        explicit ThemePicker (ToxnAudioProcessorEditor& e) : ed (e) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
         void paint (juce::Graphics&) override;
         void mouseUp (const juce::MouseEvent&) override;
         void mouseMove (const juce::MouseEvent&) override;
@@ -46,7 +46,7 @@ private:
         juce::String getTooltip() override;
     private:
         int hit (juce::Point<float>) const;
-        GrwlAudioProcessorEditor& ed;
+        ToxnAudioProcessorEditor& ed;
         int hover = -1;
     };
 
@@ -55,27 +55,27 @@ private:
     void timerCallback() override;
     juce::String hoverText() const;
 
-    GrwlAudioProcessor& proc;
-    grwl::ui::GrwlLookAndFeel lnf;
+    ToxnAudioProcessor& proc;
+    toxn::ui::ToxnLookAndFeel lnf;
     Board board { *this };
-    grwl::ui::ChoiceChips voice;
-    grwl::ui::Knob glide, bend, output;
-    grwl::ui::PresetBar presetBar;
-    grwl::ui::TopDisplay display;
-    grwl::ui::TalkPad talkPad;
-    grwl::ui::ChainTiles tiles;
-    std::array<std::unique_ptr<grwl::ui::ModuleEditor>, grwl::kNumModules> editors;
-    grwl::ui::MasterPanel master;
-    grwl::ui::CorePanel core;
-    grwl::ui::MoveLane lane;
+    toxn::ui::ChoiceChips voice;
+    toxn::ui::Knob glide, bend, output;
+    toxn::ui::PresetBar presetBar;
+    toxn::ui::TopDisplay display;
+    toxn::ui::TalkPad talkPad;
+    toxn::ui::ChainTiles tiles;
+    std::array<std::unique_ptr<toxn::ui::ModuleEditor>, toxn::kNumModules> editors;
+    toxn::ui::MasterPanel master;
+    toxn::ui::CorePanel core;
+    toxn::ui::MoveLane lane;
     ThemePicker themePicker { *this };
-    grwl::ui::KeysToggle keysToggle;
-    grwl::ui::KeyTray keyTray;
+    toxn::ui::KeysToggle keysToggle;
+    toxn::ui::KeyTray keyTray;
     bool keysShown = false;
 
     int selected = -1;
     juce::String info, tempoText;
     bool tempoSync = false;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GrwlAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ToxnAudioProcessorEditor)
 };

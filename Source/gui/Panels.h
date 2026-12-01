@@ -1,9 +1,9 @@
 #pragma once
 #include "Widgets.h"
 
-class GrwlAudioProcessor;
+class ToxnAudioProcessor;
 
-namespace grwl::ui
+namespace toxn::ui
 {
 /** A panel that lays out and paints in board coordinates (the 1000 x 700 design), so its numbers match the mock-up. */
 class BoardPanel : public juce::Component
@@ -27,7 +27,7 @@ void para (juce::Graphics&, const juce::String& t, float x, float y, float w, fl
 class ChainTiles final : public BoardPanel, public juce::TooltipClient
 {
 public:
-    ChainTiles (GrwlAudioProcessor&, std::function<void (int)> onSelect);
+    ChainTiles (ToxnAudioProcessor&, std::function<void (int)> onSelect);
     void update();
     void setSelected (int m) { selected = m; repaint(); }
     void resized() override;
@@ -41,7 +41,7 @@ private:
     juce::String subtitle (int m) const;
     bool isOn (int m) const;
 
-    GrwlAudioProcessor& proc;
+    ToxnAudioProcessor& proc;
     std::function<void (int)> onSelect;
     int selected = 1, hover = -1;
     juce::OwnedArray<PowerButton> power;
@@ -55,7 +55,7 @@ private:
 class ModuleEditor : public BoardPanel
 {
 public:
-    ModuleEditor (GrwlAudioProcessor& p, int m) : proc (p), module (m) {}
+    ModuleEditor (ToxnAudioProcessor& p, int m) : proc (p), module (m) {}
     virtual void update() {}
 protected:
     void paintBoard (juce::Graphics&) override;
@@ -63,24 +63,24 @@ protected:
     /** Paints a sub card with a numbered badge and a title. */
     void card (juce::Graphics&, juce::Rectangle<float> r, const juce::String& badge, const juce::String& title, bool on = true);
     bool moduleOn() const;
-    GrwlAudioProcessor& proc;
+    ToxnAudioProcessor& proc;
     const int module;
     juce::String blurb;
 };
 
-std::unique_ptr<ModuleEditor> makeModuleEditor (GrwlAudioProcessor&, int module);
+std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor&, int module);
 
 //==============================================================================
 /** MASTER: MANGLE, SUB MONO, WIDTH, CLIP and the output meters. */
 class MasterPanel final : public BoardPanel
 {
 public:
-    explicit MasterPanel (GrwlAudioProcessor&);
+    explicit MasterPanel (ToxnAudioProcessor&);
     void update();
     void resized() override;
 private:
     void paintBoard (juce::Graphics&) override;
-    GrwlAudioProcessor& proc;
+    ToxnAudioProcessor& proc;
     Knob mangle, mono, width, clip;
     std::array<float, 2> lvl {}, pk {};
     std::array<int, 2> hold {};
@@ -90,11 +90,11 @@ private:
 class CorePanel final : public BoardPanel
 {
 public:
-    explicit CorePanel (GrwlAudioProcessor&);
+    explicit CorePanel (ToxnAudioProcessor&);
     void resized() override;
 private:
     void paintBoard (juce::Graphics&) override;
-    GrwlAudioProcessor& proc;
+    ToxnAudioProcessor& proc;
     ChoiceChips wave;
     Knob decay, drop, time, click, sub;
 };
@@ -103,7 +103,7 @@ private:
 class MoveLane final : public BoardPanel, public juce::TooltipClient
 {
 public:
-    explicit MoveLane (GrwlAudioProcessor&);
+    explicit MoveLane (ToxnAudioProcessor&);
     ~MoveLane() override;
     void update();
     void mouseDown (const juce::MouseEvent&) override;
@@ -116,10 +116,10 @@ private:
     juce::Rectangle<float> lane() const { return { 470.0f, 556.0f, 500.0f, 62.0f }; }
     void drawTo (juce::Point<float> boardPos);
     int rateHit (juce::Point<float> boardPos) const;
-    GrwlAudioProcessor& proc;
+    ToxnAudioProcessor& proc;
     bool dragging = false;
     int lastPoint = -1;
     float lastValue = 0.0f;
     float phase = -1.0f;
 };
-} // namespace grwl::ui
+} // namespace toxn::ui

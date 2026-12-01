@@ -1,12 +1,12 @@
 #pragma once
-// GRWL - the whole sound engine: MIDI -> 808 voices (or the PRINT) -> GRIT -> TALK -> MOVE -> SQUASH -> master -> output.
+// TOXN - the whole sound engine: MIDI -> 808 voices (or the PRINT) -> GRIT -> TALK -> MOVE -> SQUASH -> master -> output.
 #include <atomic>
 #include <memory>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
 #include "Modules.h"
 
-namespace grwl
+namespace toxn
 {
 /** A printed sound: mono, recorded at the reference note, MIDI 36 (C1 in Ableton, C2 in some apps). */
 struct PrintData
@@ -113,4 +113,4 @@ private:
     // offline render tap
     std::vector<float>* capture = nullptr;
 };
-} // namespace grwl
+} // namespace toxn

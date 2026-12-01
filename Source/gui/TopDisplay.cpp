@@ -1,7 +1,7 @@
 #include "TopDisplay.h"
 #include "PluginProcessor.h"
 
-namespace grwl::ui
+namespace toxn::ui
 {
 namespace
 {
@@ -52,13 +52,13 @@ void freqLabels (juce::Graphics& g, float x0, float w, float y)
 
 int lnfTheme (const juce::Component& c)
 {
-    if (auto* l = dynamic_cast<GrwlLookAndFeel*> (&c.getLookAndFeel())) return l->getThemeIndex();
+    if (auto* l = dynamic_cast<ToxnLookAndFeel*> (&c.getLookAndFeel())) return l->getThemeIndex();
     return 0;
 }
 } // namespace
 
 //==============================================================================
-TopDisplay::TopDisplay (GrwlAudioProcessor& p) : proc (p)
+TopDisplay::TopDisplay (ToxnAudioProcessor& p) : proc (p)
 {
     work.resize ((size_t) fftSize * 2, 0.0f);
     postSmooth.fill (-120.0f); preSmooth.fill (-120.0f);
@@ -461,7 +461,7 @@ void TopDisplay::paintWaterfall (juce::Graphics& g)
 }
 
 //==============================================================================
-TalkPad::TalkPad (GrwlAudioProcessor& p)
+TalkPad::TalkPad (ToxnAudioProcessor& p)
     : proc (p), vowel (p.apvts.getParameter ("talk_vowel")), size (p.apvts.getParameter ("talk_size"))
 {
     setTooltip ("TALK PAD: drag across to pick the vowel (A, E, I, O, U), up for a smaller mouth, down for a bigger one. "
@@ -562,4 +562,4 @@ void TalkPad::paint (juce::Graphics& g)
     g.setColour (on ? t.hi : rgb (120, 120, 132)); g.fillEllipse (hp.x - 5.0f, hp.y - 5.0f, 10.0f, 10.0f);
     g.setColour (juce::Colours::white.withAlpha (on ? 1.0f : 0.4f)); g.drawEllipse (hp.x - 5.0f, hp.y - 5.0f, 10.0f, 10.0f, 1.0f);
 }
-} // namespace grwl::ui
+} // namespace toxn::ui

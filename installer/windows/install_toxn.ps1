@@ -1,10 +1,10 @@
-# Builds GRWL on this PC and installs it. Started by "Install GRWL (Windows).bat".
+# Builds TOXN on this PC and installs it. Started by "Install TOXN (Windows).bat".
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 
 function Fail($why) {
-    Write-Host "`nGRWL could not be installed: $why" -ForegroundColor Red
+    Write-Host "`nTOXN could not be installed: $why" -ForegroundColor Red
     Read-Host "`nPress Enter to close"
     exit 1
 }
@@ -31,28 +31,28 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Fail "git is needed to download JUCE. Install Git from https://git-scm.com/download/win, then run this again."
 }
 
-Step "Building GRWL (this takes about 5 to 15 minutes the first time)"
-& $cmake -S . -B build-win -A x64 -DGRWL_BUILD_TESTS=OFF
+Step "Building TOXN (this takes about 5 to 15 minutes the first time)"
+& $cmake -S . -B build-win -A x64 -DTOXN_BUILD_TESTS=OFF
 if ($LASTEXITCODE -ne 0) { Fail "the build setup failed (see the messages above)." }
 & $cmake --build build-win --config Release --parallel
 if ($LASTEXITCODE -ne 0) { Fail "the build failed (see the messages above)." }
 
-$art = Join-Path $root "build-win\GRWL_artefacts\Release"
+$art = Join-Path $root "build-win\TOXN_artefacts\Release"
 Step "Installing"
 $vst3Dir = Join-Path ${env:CommonProgramFiles} "VST3"
-$appDir  = Join-Path $env:ProgramFiles "McEastland Media Group\GRWL"
+$appDir  = Join-Path $env:ProgramFiles "McEastland Media Group\TOXN"
 New-Item -ItemType Directory -Force -Path $vst3Dir, $appDir | Out-Null
-Remove-Item -Recurse -Force (Join-Path $vst3Dir "GRWL.vst3") -ErrorAction SilentlyContinue
-Copy-Item -Recurse (Join-Path $art "VST3\GRWL.vst3") $vst3Dir
-Copy-Item -Force (Join-Path $art "Standalone\GRWL.exe") $appDir
+Remove-Item -Recurse -Force (Join-Path $vst3Dir "TOXN.vst3") -ErrorAction SilentlyContinue
+Copy-Item -Recurse (Join-Path $art "VST3\TOXN.vst3") $vst3Dir
+Copy-Item -Force (Join-Path $art "Standalone\TOXN.exe") $appDir
 
 Write-Host @"
 
-GRWL is installed:
-  VST3: $vst3Dir\GRWL.vst3
-  App:  $appDir\GRWL.exe
+TOXN is installed:
+  VST3: $vst3Dir\TOXN.vst3
+  App:  $appDir\TOXN.exe
 
 In Ableton Live: Options > Preferences > Plug-Ins > turn on "Use VST3 Plug-in System Folders", then click Rescan.
-GRWL appears under Plug-Ins > VST3 > McEastland Media Group.
+TOXN appears under Plug-Ins > VST3 > McEastland Media Group.
 "@ -ForegroundColor Green
 Read-Host "`nPress Enter to close"

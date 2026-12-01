@@ -1,10 +1,10 @@
-// GRWL - DSP tests. Run: ./GrwlDspTests  (exit code 0 = all passed)
+// TOXN - DSP tests. Run: ./ToxnDspTests  (exit code 0 = all passed)
 #include "dsp/Engine.h"
 #include <cstdio>
 
 JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE ("-Wfloat-equal")
 
-using namespace grwl;
+using namespace toxn;
 
 static int failures = 0, checks = 0;
 #define CHECK(cond, ...) do { ++checks; if (! (cond)) { ++failures; std::printf ("  FAIL: " __VA_ARGS__); std::printf ("   [line %d]\n", __LINE__); } else { std::printf ("  ok: " __VA_ARGS__); std::printf ("\n"); } } while (0)

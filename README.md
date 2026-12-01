@@ -1,4 +1,4 @@
-# GRWL
+# TOXN
 
 An 808 sound design synth by McEastland Media Group, in the same family as HITT and CKT. Play it from a MIDI clip and it starts as a clean 808, then the tearout engine tears it up.
 
@@ -15,9 +15,9 @@ An 808 sound design synth by McEastland Media Group, in the same family as HITT 
 - **COLOR**, bottom right: Lava Red, Acid Lime or Chrome.
 - **Analyzer**, top right of the display: WAVE (one hit of the 808 with its pitch drop), HEAT (spectrum bars), PRISM (before and after the chain) or WATERFALL (the last few seconds).
 
-- **KEYS**, bottom left: drops an on-screen keyboard down under GRWL, five octaves from C0 (Ableton's naming). Click to play, lower on a key to play harder; notes from your MIDI clip light up. - and + move it an octave.
+- **KEYS**, bottom left: drops an on-screen keyboard down under TOXN, five octaves from C0 (Ableton's naming). Click to play, lower on a key to play harder; notes from your MIDI clip light up. - and + move it an octave.
 
-All three are saved with your Live set, so each GRWL on each track keeps its own.
+All three are saved with your Live set, so each TOXN on each track keeps its own.
 
 VST3 and standalone on Mac and Windows, Audio Unit on Mac. Every control can be automated.
 
@@ -36,8 +36,8 @@ cmake --build build --config Release
 
 Tests:
 
-- `GrwlDspTests`: the sound engine (pitch drop, glide, every module, PRINT layers, stability at extreme settings).
-- `GrwlHostTest path/to/GRWL.vst3`: loads the VST3 the way a DAW does, plays MIDI, automates it, saves and reloads it with a print, color, analyzer and keyboard, and opens the screen.
-- `GrwlUiPreview path/to/GRWL.vst3 [seconds] [width] ["Param=0..1" ...] [theme=0..2] [analyzer=0..3] [module=0..5] [keys=1] [print=1] [shot=file.png]`: opens the screen with a bass line playing.
+- `ToxnDspTests`: the sound engine (pitch drop, glide, every module, PRINT layers, stability at extreme settings).
+- `ToxnHostTest path/to/TOXN.vst3`: loads the VST3 the way a DAW does, plays MIDI, automates it, saves and reloads it with a print, color, analyzer and keyboard, and opens the screen.
+- `ToxnUiPreview path/to/TOXN.vst3 [seconds] [width] ["Param=0..1" ...] [theme=0..2] [analyzer=0..3] [module=0..5] [keys=1] [print=1] [shot=file.png]`: opens the screen with a bass line playing.
 
 Installers are built on GitHub Actions: every push runs the Linux build and tests; press **Run workflow** on the Actions tab for the Mac .pkg and Windows .exe. See INSTALL.md for installing.

@@ -24,10 +24,16 @@ struct EngineParams
 
     // GRIT
     bool gritOn = false;
-    bool gritParallel = false;
+    int gritMode = 0;             // 0 serial (1 > 2 > 3), 1 parallel, 2 bands (lows, mids, highs)
     float cleanHz = 100.0f;
+    float gritXlo = 250.0f, gritXhi = 2500.0f;   // BANDS crossovers
     std::array<int, kNumStages> gritType { 3, 0, 1 };
     std::array<float, kNumStages> gritDrive { 0.45f, 0.35f, 0.35f }, gritTone {}, gritBias {}, gritMix { 1, 1, 1 };
+
+    // FILTER
+    bool filtOn = false;
+    int filtType = 0;             // low-pass, band-pass
+    float filtHz = 1200.0f, filtReso = 0.35f, filtDrive = 0.2f, filtKey = 0.5f;
 
     // TALK
     bool talkOn = false;
@@ -39,7 +45,16 @@ struct EngineParams
     int moveRate = 2, moveShape = 0;
     bool moveEachNote = false;
     std::array<float, kMovePoints> points {};
-    float toVowel = 0.7f, toGrit = 0.3f, toPitch = 0.0f, toVol = 0.0f, toComb = 0.0f;
+    float envAttackMs = 0.0f, envDecayMs = 400.0f;
+    /** The mod matrix, [source][destination] (see modSourceName / modDestName). Units: PITCH, FILTER and COMB in semitones,
+        the rest as fractions (1 = 100 %). CHOP only exists for MOVE. */
+    std::array<std::array<float, kModDests>, kModSources> mod = []
+    {
+        std::array<std::array<float, kModDests>, kModSources> m {};
+        m[0][kDestGrit] = 0.3f; m[0][kDestVowel] = 0.7f;
+        return m;
+    }();
+    float& moveTo (int d) { return mod[0][(size_t) d]; }
 
     // SQUASH
     bool squashOn = false;
@@ -52,6 +67,7 @@ struct EngineParams
     bool printLoop = true;
 
     // MASTER
+    float growl = 0.0f;           // the GROWL fader, 0..1
     float mangle = 0.5f, monoBelow = 120.0f, width = 0.3f, outDb = 0.0f;
     int clip = 1;
 };

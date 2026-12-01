@@ -11,7 +11,22 @@ namespace toxn
 constexpr int kNumStages = 3;     // GRIT stages
 constexpr int kMovePoints = 16;   // points on the MOVE shape
 
-enum Module { kCore = 0, kGrit, kTalk, kMove, kSquash, kPrint, kNumModules };
+enum Module { kCore = 0, kGrit, kFilter, kTalk, kMove, kSquash, kPrint, kNumModules };
+
+/** The mod matrix: sources (rows) and what they can push (columns). */
+constexpr int kModSources = 3;   // MOVE, ENV, VELOCITY
+constexpr int kModDests = 8;     // PITCH, SHAPE, FILTER, GROWL, GRIT, VOWEL, COMB, CHOP
+enum ModDest { kDestPitch = 0, kDestShape, kDestFilter, kDestGrowl, kDestGrit, kDestVowel, kDestComb, kDestChop };
+inline const char* modSourceName (int s) { static const char* k[] = { "MOVE", "ENV", "VELOCITY" }; return k[s]; }
+inline const char* modDestName (int d) { static const char* k[] = { "PITCH", "SHAPE / FM", "FILTER", "GROWL", "GRIT", "VOWEL", "COMB", "CHOP" }; return k[d]; }
+/** The parameter id for one cell of the matrix, or "" where the cell is empty (only MOVE can CHOP). */
+inline std::string modId (int s, int d)
+{
+    static const char* src[] = { "move", "env", "vel" };
+    static const char* dst[] = { "pitch", "shape", "filter", "growl", "grit", "vowel", "comb", "vol" };
+    if (d == 7 && s != 0) return {};
+    return std::string (src[s]) + "_to_" + dst[d];
+}
 
 struct ParamDef
 {
@@ -91,8 +106,11 @@ inline const std::vector<ParamDef>& paramDefs()
 
         // ---- GRIT
         B ("grit_on", "Grit On", false, "GRIT: three distortions in a row. Stack them for screech, or keep one for warm growl.");
-        C ("grit_order", "Grit Order", { "1 > 2 > 3", "Parallel" }, 0,
-           "1 > 2 > 3: each stage feeds the next, for the heaviest sound. PARALLEL: the three stages are blended side by side.");
+        C ("grit_order", "Grit Order", { "1 > 2 > 3", "Parallel", "Bands" }, 0,
+           "1 > 2 > 3: each stage feeds the next, for the heaviest sound. PARALLEL: the three stages are blended side by side. "
+           "BANDS: stage 1 grits the lows, stage 2 the mids and stage 3 the highs, each with its own type.");
+        F ("grit_xlo", "Grit Low Split", 80, 1000, 250, "Hz", "In BANDS, where the lows (stage 1) end and the mids (stage 2) start.", 300);
+        F ("grit_xhi", "Grit High Split", 800, 8000, 2500, "Hz", "In BANDS, where the mids (stage 2) end and the highs (stage 3) start.", 2500);
         F ("grit_clean", "Clean Low End", 0, 300, 100, "Hz",
            "Keeps everything below this frequency clean, so the sub stays solid while GRIT and TALK tear up the top. All the way down is off.");
         for (int k = 0; k < kNumStages; ++k)
@@ -107,6 +125,15 @@ inline const std::vector<ParamDef>& paramDefs()
             F (stageId (k, "mix"), n + " Mix", 0, 100, 100, "%", "Blend of this stage with what goes into it.");
         }
 
+        // ---- FILTER
+        B ("filt_on", "Filter On", false, "FILTER: a resonant drive filter after GRIT. Sweep it with the mod matrix for wah and yoi sounds.");
+        C ("filt_type", "Filter Type", { "Low-pass", "Band-pass" }, 0,
+           "LOW-PASS: keeps the lows and darkens the top. BAND-PASS: keeps a band around the cutoff, for a nasal, talking sound.");
+        F ("filt_cutoff", "Cutoff", 30, 18000, 1200, "Hz", "Where the filter cuts. Sweep it with MOVE, ENV or VELOCITY in the MOVE matrix.", 1000);
+        F ("filt_reso", "Resonance", 0, 100, 35, "%", "How much the filter rings at the cutoff. High settings whistle and scream.");
+        F ("filt_drive", "Filter Drive", 0, 100, 20, "%", "Pushes the sound into the filter for a thicker, dirtier sweep.");
+        F ("filt_key", "Key Follow", 0, 100, 50, "%", "Moves the cutoff with the note you play, so the filter sounds the same up and down the keys.");
+
         // ---- TALK
         B ("talk_on", "Talk On", false, "TALK: formant and comb filters that make the bass speak.");
         C ("talk_mode", "Talk Mode", { "Vowel", "Comb", "Vowel + Comb" }, 2,
@@ -119,18 +146,41 @@ inline const std::vector<ParamDef>& paramDefs()
         F ("talk_mix", "Talk Mix", 0, 100, 100, "%", "Blend of TALK with what goes into it.");
 
         // ---- MOVE
-        B ("move_on", "Move On", false, "MOVE: a wobble you draw, in time with your track.");
+        B ("move_on", "Move On", false, "MOVE: a wobble you draw, in time with your track, and the mod matrix that sends MOVE, ENV and VELOCITY around TOXN. Switch it off and all of that rests.");
         C ("move_rate", "Move Rate", moveRates(), 2, "How long the drawn shape takes to play through once, in time with your track.");
         C ("move_shape", "Move Lines", { "Smooth", "Straight", "Steps" }, 0, "How the points are joined: smooth curves, straight lines, or hard steps.");
         C ("move_retrig", "Move Start", { "Song", "Each Note" }, 0,
            "SONG: the wobble locks to your track's bars. EACH NOTE: it starts over on every new note.");
         for (int i = 0; i < kMovePoints; ++i)
             F (pointId (i), "Move Point " + std::to_string (i + 1), 0, 100, defaultPoint (i), "%", "A point of the MOVE shape. Drag it up and down in the lane.");
-        F ("move_to_vowel", "Move > Vowel", -100, 100, 70, "%", "How far MOVE sweeps the TALK vowel. This is the classic talking wobble.");
-        F ("move_to_grit", "Move > Grit", -100, 100, 30, "%", "How far MOVE pushes the GRIT drive.");
-        F ("move_to_pitch", "Move > Pitch", -24, 24, 0, "st", "How far MOVE bends the pitch, in semitones.");
-        F ("move_to_vol", "Move > Volume", 0, 100, 0, "%", "How much MOVE chops the volume, for riddim-style gaps.");
-        F ("move_to_comb", "Move > Comb", -24, 24, 0, "st", "How far MOVE sweeps the comb's pitch, for a laser sound.");
+        F ("menv_attack", "Env Attack", 0, 2000, 0, "ms", "MOD ENV: how long the envelope takes to rise at the start of each note.", 200);
+        F ("menv_decay", "Env Decay", 10, 5000, 400, "ms", "MOD ENV: how long the envelope takes to fall back to zero.", 600);
+        // the mod matrix: MOVE, ENV and VELOCITY rows
+        {
+            const char* who[] = { "MOVE", "the MOD ENV", "how hard you hit the key" };
+            const char* shortName[] = { "Move", "Env", "Vel" };
+            const float dflt[kModDests] = { 0, 0, 0, 0, 30, 70, 0, 0 };
+            for (int s = 0; s < kModSources; ++s)
+                for (int dd = 0; dd < kModDests; ++dd)
+                {
+                    const std::string id = modId (s, dd);
+                    if (id.empty()) continue;
+                    const std::string nm = std::string (shortName[s]) + " > ";
+                    const std::string by = who[s];
+                    const float df = s == 0 ? dflt[dd] : 0.0f;
+                    switch (dd)
+                    {
+                        case 0: F (id, nm + "Pitch", -24, 24, df, "st", "How far " + by + " bends the pitch, in semitones."); break;
+                        case 1: F (id, nm + "Shape", -100, 100, df, "%", "How far " + by + " moves the 808's SHAPE. On the FM wave this is the FM depth."); break;
+                        case 2: F (id, nm + "Filter", -60, 60, df, "st", "How far " + by + " sweeps the FILTER cutoff, in semitones (12 is an octave)."); break;
+                        case 3: F (id, nm + "Growl", -100, 100, df, "%", "How far " + by + " moves the GROWL fader."); break;
+                        case 4: F (id, nm + "Grit", -100, 100, df, "%", "How far " + by + " pushes the GRIT drive."); break;
+                        case 5: F (id, nm + "Vowel", -100, 100, df, "%", "How far " + by + " sweeps the TALK vowel. MOVE > VOWEL is the classic talking wobble."); break;
+                        case 6: F (id, nm + "Comb", -24, 24, df, "st", "How far " + by + " sweeps the comb's pitch, for a laser sound."); break;
+                        default: F (id, nm + "Volume", 0, 100, df, "%", "How much MOVE chops the volume, for riddim-style gaps."); break;
+                    }
+                }
+        }
 
         // ---- SQUASH
         B ("squash_on", "Squash On", false, "SQUASH: heavy three-band compression that brings up the grit and the detail.");
@@ -148,6 +198,9 @@ inline const std::vector<ParamDef>& paramDefs()
         B ("print_loop", "Print Loop", true, "Loops the print while you hold a note, so long notes keep going.");
 
         // ---- MASTER
+        F ("growl", "Growl", 0, 100, 0, "%",
+           "One fader for the whole growl: a wah sweep first, then bitcrush from about halfway, and from 70% a pitch rise to an octave up at 100%. "
+           "Ride it, or move it with the mod matrix.");
         F ("mangle", "Mangle", 0, 100, 50, "%",
            "Pushes every module at once. 50% plays them as you set them, 0% is the clean 808, 100% is twice as hard.");
         F ("mono_below", "Sub Mono", 0, 400, 120, "Hz", "Keeps everything below this frequency in mono, so the low end is solid on any system.", 150);
@@ -165,8 +218,8 @@ inline const ParamDef* findDef (const std::string& id)
     return nullptr;
 }
 
-inline const char* moduleTitle (int m) { static const char* k[] = { "808", "GRIT", "TALK", "MOVE", "SQUASH", "PRINT" }; return k[m]; }
-inline const char* moduleOnId (int m) { static const char* k[] = { "", "grit_on", "talk_on", "move_on", "squash_on", "print_on" }; return k[m]; }
+inline const char* moduleTitle (int m) { static const char* k[] = { "808", "GRIT", "FILTER", "TALK", "MOVE", "SQUASH", "PRINT" }; return k[m]; }
+inline const char* moduleOnId (int m) { static const char* k[] = { "", "grit_on", "filt_on", "talk_on", "move_on", "squash_on", "print_on" }; return k[m]; }
 
 /** The vowel name nearest to a TALK vowel value (0..1). */
 inline const char* vowelName (float v) { static const char* k[] = { "A", "E", "I", "O", "U" }; return k[std::clamp ((int) std::lround (v * 4.0f), 0, 4)]; }

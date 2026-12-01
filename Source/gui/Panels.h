@@ -71,7 +71,19 @@ protected:
 std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor&, int module);
 
 //==============================================================================
-/** MASTER: MANGLE, SUB MONO, WIDTH, CLIP and the output meters. */
+/** The GROWL fader: one vertical fader for a wah sweep, then bitcrush, then a pitch rise. */
+class GrowlFader final : public juce::Slider
+{
+public:
+    explicit GrowlFader (APVTS&);
+    void paint (juce::Graphics&) override;
+    float live = -1.0f;   // the fader plus its modulation, 0..1, drawn as a glowing marker (-1 hides it)
+    juce::Rectangle<float> trackArea() const;
+private:
+    std::unique_ptr<APVTS::SliderAttachment> attach;
+};
+
+/** MASTER: MANGLE, GROWL, SUB MONO, WIDTH, CLIP and the output meters. */
 class MasterPanel final : public BoardPanel
 {
 public:
@@ -82,6 +94,7 @@ private:
     void paintBoard (juce::Graphics&) override;
     ToxnAudioProcessor& proc;
     Knob mangle, mono, width, clip;
+    GrowlFader growl;
     std::array<float, 2> lvl {}, pk {};
     std::array<int, 2> hold {};
 };

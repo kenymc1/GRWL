@@ -4,6 +4,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <cstdio>
 #include <random>
+#include "Presets.h"
 
 static int failures = 0, checks = 0;
 #define CHECK(cond, ...) do { ++checks; if (! (cond)) { ++failures; std::printf ("  FAIL: " __VA_ARGS__); std::printf ("\n"); } else { std::printf ("  ok: " __VA_ARGS__); std::printf ("\n"); } } while (0)
@@ -190,7 +191,56 @@ int main (int argc, char** argv)
                     head.ppq += 512.0 / sr * (140.0 / 60.0);
                 }
                 CHECK (ok && peak > 0.05f && peak <= 1.0f, "every module on at full MANGLE in a playing host: finite, peak %.3f", peak);
+
+                // and the newer parts on top: GRIT BANDS, FILTER, GROWL and the mod matrix
+                if (auto* p = find (*inst, "Filter On")) p->setValueNotifyingHost (1.0f);
+                if (auto* p = find (*inst, "Grit Order")) p->setValueNotifyingHost (1.0f);   // Bands
+                if (auto* p = find (*inst, "Growl")) p->setValueNotifyingHost (0.8f);
+                for (auto* n : { "Move > Filter", "Env > Growl", "Vel > Shape", "Env > Pitch", "Move > Shape" })
+                    if (auto* p = find (*inst, n)) p->setValueNotifyingHost (0.85f);
+                int found = 0;
+                for (auto* n : { "Filter On", "Grit Order", "Growl", "Move > Filter", "Env > Growl", "Vel > Shape" }) if (find (*inst, n) != nullptr) ++found;
+                ok = true; peak = 0.0f;
+                for (int k = 0; k < (int) (sr * 3) / 512; ++k)
+                {
+                    juce::MidiBuffer midi; notesFor (midi, sr, k * 512, 512);
+                    buf.clear(); inst->processBlock (buf, midi);
+                    ok = ok && finite (buf); peak = std::max (peak, buf.getMagnitude (0, 512));
+                    head.ppq += 512.0 / sr * (140.0 / 60.0);
+                }
+                CHECK (found == 6 && ok && peak > 0.05f && peak <= 1.0f,
+                       "GRIT BANDS, FILTER, GROWL and the mod matrix on top of everything: finite, peak %.3f (%d of 6 controls found)", peak, found);
                 inst->setPlayHead (nullptr);
+            }
+
+            // every factory preset plays: loaded the way a saved set would bring it back
+            {
+                int good = 0, total = 0; juce::String bad;
+                for (const auto& fp : toxn::factoryPresets())
+                {
+                    ++total;
+                    juce::MemoryBlock s0; inst->getStateInformation (s0);
+                    auto ws = unwrap (s0);
+                    if (ws.plugin == nullptr) break;
+                    for (auto* e : ws.plugin->getChildIterator())
+                        if (e->hasTagName ("PARAM"))
+                            if (auto* d = toxn::findDef (e->getStringAttribute ("id").toStdString()))
+                            {
+                                float v = d->def;
+                                for (auto& kv : fp.values) if (kv.first == d->id) v = kv.second;
+                                e->setAttribute ("value", v);
+                            }
+                    auto s1 = rewrap (ws);
+                    inst->setStateInformation (s1.getData(), (int) s1.getSize());
+                    pump (20);
+                    bool ok = true;
+                    const float pk = play (*inst, sr, 512, 2.0, true, &ok);
+                    if (ok && pk > 0.05f && pk <= 1.0f) ++good;
+                    else bad << fp.name << " (" << juce::String (pk, 3) << ") ";
+                }
+                CHECK (total > 0 && good == total, "all %d factory presets play, finite and under 0 dB %s", total, bad.toRawUTF8());
+                for (auto* p : params) p->setValueNotifyingHost (p->getDefaultValue());
+                pump (50);
             }
 
             // state round trip (what Live saves in a set or preset)

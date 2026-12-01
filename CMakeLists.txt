@@ -101,6 +101,7 @@ if(TOXN_BUILD_TESTS)
         # Loads the built VST3 the way a DAW does (scan, instantiate, process, automate, save/restore, open editor).
         juce_add_console_app(ToxnHostTest PRODUCT_NAME "ToxnHostTest")
         target_sources(ToxnHostTest PRIVATE Tests/HostTest.cpp)
+        target_include_directories(ToxnHostTest PRIVATE Source)
         target_compile_definitions(ToxnHostTest PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
         target_link_libraries(ToxnHostTest PRIVATE juce::juce_audio_processors juce::juce_gui_basics
             juce::juce_recommended_config_flags)

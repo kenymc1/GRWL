@@ -15,6 +15,7 @@ inline float dbToGain (float db) noexcept { return std::pow (10.0f, db * 0.05f);
 inline float gainToDb (float g, float floorDb = -120.0f) noexcept { return g > 1.0e-6f ? 20.0f * std::log10 (g) : floorDb; }
 inline float clampf (float x, float lo, float hi) noexcept { return std::min (hi, std::max (lo, x)); }
 inline float clamp01 (float x) noexcept { return clampf (x, 0.0f, 1.0f); }
+inline float smoothstep (float a, float b, float x) noexcept { const float t = clamp01 ((x - a) / (b - a)); return t * t * (3.0f - 2.0f * t); }
 inline float lerpf (float a, float b, float t) noexcept { return a + (b - a) * t; }
 
 inline float timeToCoeff (float ms, double sr) noexcept

@@ -121,6 +121,34 @@ inline const std::vector<FactoryPreset>& factoryPresets()
             { "grit1_type", 3 }, { "grit1_drive", 50 }, { "grit2_type", 2 }, { "grit2_drive", 40 }, { "grit3_type", 1 }, { "grit3_drive", 35 },
             { "talk_on", 1 }, { "talk_mode", 0 }, { "talk_vowel", 20 }, { "talk_reso", 55 },
             { "squash_on", 1 }, { "squash_amt", 65 }, { "mangle", 70 } } });
+
+        // ---------------------------------------------------------------- BANDS, FILTER, GROWL and the mod matrix
+        v.push_back ({ "Band Shred", "TEAROUT", "ONE GRIT PER BAND", {
+            { "osc_wave", 3 }, { "osc_shape", 35 }, { "amp_mode", 1 }, { "drop_amt", 6 }, { "sub_level", 55 },
+            { "grit_on", 1 }, { "grit_order", 2 }, { "grit_xlo", 220 }, { "grit_xhi", 2200 },
+            { "grit1_type", 1 }, { "grit1_drive", 50 }, { "grit2_type", 3 }, { "grit2_drive", 70 }, { "grit3_type", 2 }, { "grit3_drive", 45 },
+            { "move_on", 1 }, { "move_rate", 3 }, { "move_to_vowel", 0 }, { "move_to_grit", 45 },
+            { "squash_on", 1 }, { "squash_amt", 70 }, { "squash_up", 60 }, { "mangle", 65 } } });
+        v.push_back ({ "Wah Ride", "TEAROUT", "MOVE RIDES GROWL", {
+            { "osc_wave", 3 }, { "osc_shape", 30 }, { "amp_mode", 1 }, { "drop_amt", 4 }, { "sub_level", 60 },
+            { "grit_on", 1 }, { "grit1_type", 3 }, { "grit1_drive", 40 }, { "grit2_type", 1 }, { "grit2_drive", 35 }, { "grit3_type", 0 },
+            { "growl", 15 },
+            { "move_on", 1 }, { "move_rate", 2 }, { "move_to_vowel", 0 }, { "move_to_grit", 20 }, { "move_to_growl", 50 },
+            { "squash_on", 1 }, { "squash_amt", 60 }, { "mangle", 60 } } });
+        v.push_back ({ "Filter Yoi", "TEAROUT", "BAND-PASS SWEEP", withPoints ({
+            { "osc_wave", 3 }, { "osc_shape", 40 }, { "amp_mode", 1 }, { "drop_amt", 0 }, { "sub_level", 65 },
+            { "grit_on", 1 }, { "grit1_type", 2 }, { "grit1_drive", 50 }, { "grit2_type", 0 }, { "grit3_type", 1 }, { "grit3_drive", 30 },
+            { "filt_on", 1 }, { "filt_type", 1 }, { "filt_cutoff", 500 }, { "filt_reso", 70 }, { "filt_drive", 40 }, { "filt_key", 60 },
+            { "move_on", 1 }, { "move_rate", 1 }, { "move_shape", 1 }, { "move_retrig", 1 },
+            { "move_to_vowel", 0 }, { "move_to_grit", 20 }, { "move_to_filter", 36 },
+            { "squash_on", 1 }, { "squash_amt", 70 } },
+            { 0, 40, 70, 90, 100, 95, 85, 75, 65, 55, 45, 35, 25, 15, 8, 0 }) });
+        v.push_back ({ "FM Snarl", "TEAROUT", "FM HIT THAT SETTLES", {
+            { "osc_wave", 4 }, { "osc_shape", 15 }, { "amp_decay", 1800 }, { "click", 25 },
+            { "grit_on", 1 }, { "grit1_type", 1 }, { "grit1_drive", 40 }, { "grit2_type", 0 }, { "grit3_type", 0 },
+            { "filt_on", 1 }, { "filt_type", 0 }, { "filt_cutoff", 400 }, { "filt_reso", 45 }, { "filt_key", 50 },
+            { "move_on", 1 }, { "move_to_vowel", 0 }, { "move_to_grit", 0 },
+            { "env_to_shape", 80 }, { "env_to_filter", 36 }, { "menv_decay", 350 }, { "vel_to_grit", 40 } } });
         return v;
     }();
     return list;

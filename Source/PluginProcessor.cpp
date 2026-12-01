@@ -101,7 +101,8 @@ EngineParams ToxnAudioProcessor::readParams() const
     e.attackMs = v ("amp_attack"); e.decayMs = v ("amp_decay"); e.releaseMs = v ("amp_release");
     e.click = v ("click") * 0.01f; e.sub = v ("sub_level") * 0.01f; e.subDown = i ("sub_oct") == 1;
 
-    e.gritOn = b ("grit_on"); e.gritParallel = i ("grit_order") == 1; e.cleanHz = v ("grit_clean");
+    e.gritOn = b ("grit_on"); e.gritMode = i ("grit_order"); e.cleanHz = v ("grit_clean");
+    e.gritXlo = v ("grit_xlo"); e.gritXhi = v ("grit_xhi");
     for (int k = 0; k < kNumStages; ++k)
     {
         e.gritType[(size_t) k] = i (stageId (k, "type"));
@@ -111,14 +112,23 @@ EngineParams ToxnAudioProcessor::readParams() const
         e.gritMix[(size_t) k] = v (stageId (k, "mix")) * 0.01f;
     }
 
+    e.filtOn = b ("filt_on"); e.filtType = i ("filt_type"); e.filtHz = v ("filt_cutoff");
+    e.filtReso = v ("filt_reso") * 0.01f; e.filtDrive = v ("filt_drive") * 0.01f; e.filtKey = v ("filt_key") * 0.01f;
+
     e.talkOn = b ("talk_on"); e.talkMode = i ("talk_mode");
     e.vowel = v ("talk_vowel") * 0.01f; e.sizeSt = v ("talk_size"); e.reso = v ("talk_reso") * 0.01f;
     e.combSt = v ("comb_tune"); e.combFb = v ("comb_fb") * 0.01f; e.talkMix = v ("talk_mix") * 0.01f;
 
     e.moveOn = b ("move_on"); e.moveRate = i ("move_rate"); e.moveShape = i ("move_shape"); e.moveEachNote = i ("move_retrig") == 1;
     for (int k = 0; k < kMovePoints; ++k) e.points[(size_t) k] = v (pointId (k)) * 0.01f;
-    e.toVowel = v ("move_to_vowel") * 0.01f; e.toGrit = v ("move_to_grit") * 0.01f; e.toPitch = v ("move_to_pitch");
-    e.toVol = v ("move_to_vol") * 0.01f; e.toComb = v ("move_to_comb");
+    e.envAttackMs = v ("menv_attack"); e.envDecayMs = v ("menv_decay");
+    for (int s = 0; s < kModSources; ++s)
+        for (int d = 0; d < kModDests; ++d)
+        {
+            const auto id = modId (s, d);
+            const bool inSemis = d == kDestPitch || d == kDestFilter || d == kDestComb;
+            e.mod[(size_t) s][(size_t) d] = id.empty() ? 0.0f : v (id) * (inSemis ? 1.0f : 0.01f);
+        }
 
     e.squashOn = b ("squash_on"); e.squashAmt = v ("squash_amt") * 0.01f; e.squashUp = v ("squash_up") * 0.01f;
     e.squashTime = v ("squash_time") * 0.01f;
@@ -126,6 +136,7 @@ EngineParams ToxnAudioProcessor::readParams() const
 
     e.printOn = b ("print_on"); e.printLen = i ("print_len"); e.printLoop = b ("print_loop");
 
+    e.growl = v ("growl") * 0.01f;
     e.mangle = v ("mangle") * 0.01f; e.monoBelow = v ("mono_below"); e.width = v ("width") * 0.01f;
     e.clip = i ("clip"); e.outDb = v ("out_gain");
     return e;

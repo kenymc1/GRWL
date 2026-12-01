@@ -69,7 +69,7 @@ ChainTiles::ChainTiles (ToxnAudioProcessor& p, std::function<void (int)> cb) : p
 
 juce::Rectangle<float> ChainTiles::tile (int i) const
 {
-    const float tw = (968.0f - 5.0f * 12.0f) / 6.0f;
+    const float tw = (968.0f - (float) (kNumModules - 1) * 12.0f) / (float) kNumModules;
     return { 16.0f + (float) i * (tw + 12.0f), 240.0f, tw, 56.0f };
 }
 
@@ -98,7 +98,8 @@ juce::String ChainTiles::getTooltip()
 {
     static const char* tips[] = {
         "808: the bass itself. Click to open its tone, length and pitch-drop controls.",
-        "GRIT: three distortions in a row. Click to open it, use the power button to switch it on or off.",
+        "GRIT: three distortions in a row, side by side, or one per band. Click to open it, use the power button to switch it on or off.",
+        "FILTER: a resonant drive filter, low-pass or band-pass. Click to open it, sweep it from the MOVE matrix.",
         "TALK: formant and comb filters that make the bass speak. Click to open it.",
         "MOVE: a wobble you draw, in time with your track. Click to open it, draw the shape in the lane at the bottom.",
         "SQUASH: heavy three-band compression. Click to open it.",
@@ -127,7 +128,15 @@ juce::String ChainTiles::subtitle (int m) const
                 if (t > 0) names.add (juce::String (shortType (t)).substring (0, 1) + juce::String (shortType (t)).substring (1).toLowerCase());
             }
             if (names.isEmpty()) return "No stages";
-            return names.joinIntoString (proc.getPlain ("grit_order") > 0.5f ? " + " : " > ");
+            const int order = (int) proc.getPlain ("grit_order");
+            if (order == 2) return "Bands: " + names.joinIntoString (" / ");
+            return names.joinIntoString (order == 1 ? " + " : " > ");
+        }
+        case kFilter:
+        {
+            const float hz = proc.getPlain ("filt_cutoff");
+            return juce::String (proc.getPlain ("filt_type") > 0.5f ? "Band-pass " : "Low-pass ")
+                   + (hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz");
         }
         case kTalk:
         {
@@ -165,6 +174,7 @@ void ChainTiles::update()
     now[kCore] = env;
     now[kGrit] = e.gritLevel.exchange (0.0f);
     now[kTalk] = e.talkLevel.exchange (0.0f);
+    now[kFilter] = e.filtLevel.exchange (0.0f);
     now[kMove] = proc.getPlain ("move_on") > 0.5f && env > 0.01f ? e.moveValue.load() : 0.0f;
     float gr = 0.0f;
     for (auto& b : e.squashGr) gr = std::max (gr, std::abs (b.load()));
@@ -399,11 +409,13 @@ class GritEditor final : public ModuleEditor
 {
 public:
     explicit GritEditor (ToxnAudioProcessor& p)
-        : ModuleEditor (p, kGrit), order (p.apvts, "grit_order", { "1 > 2 > 3", "PARALLEL" }, true), clean (p.apvts, "grit_clean", "LOW END")
+        : ModuleEditor (p, kGrit), order (p.apvts, "grit_order"), clean (p.apvts, "grit_clean", "LOW END"),
+          xlo (p.apvts, "grit_xlo", "LO SPLIT"), xhi (p.apvts, "grit_xhi", "HI SPLIT")
     {
-        blurb = "Three distortions in a row. Stack them for screech, or keep one for warm growl.";
-        order.gap = 4; order.setFontSize (8.5f);
-        clean.titleSize = 7.0f; clean.valueSize = 8.0f; clean.titleColour = col::muted; clean.noGlow();
+        blurb = "Three distortions: in a row, side by side, or one per band.";
+        for (auto* k : { &clean, &xlo, &xhi }) { k->titleSize = 6.5f; k->valueSize = 7.5f; k->titleColour = col::muted; k->noGlow(); k->titleH = 11; k->valueH = 13; }
+        auto hz = [] (float v) { return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + "k" : juce::String (juce::roundToInt (v)); };
+        xlo.format = hz; xhi.format = hz;
         for (int k = 0; k < kNumStages; ++k)
         {
             auto& s = stages[(size_t) k];
@@ -416,8 +428,10 @@ public:
     }
     void resized() override
     {
-        put (order, 30.0f, 406.0f, 110.0f, 48.0f);
-        putKnob (clean, 50.0f, 462.0f, 11.0f, 46.0f);
+        put (order, 30.0f, 406.0f, 110.0f, 18.0f);
+        putKnob (clean, 46.0f, 434.0f, 9.0f, 38.0f);
+        putKnob (xlo, 86.0f, 434.0f, 9.0f, 38.0f);
+        putKnob (xhi, 126.0f, 434.0f, 9.0f, 38.0f);
         for (int k = 0; k < kNumStages; ++k)
         {
             auto& s = stages[(size_t) k];
@@ -427,17 +441,21 @@ public:
             putKnob (*s.bias, smallX (k, 1), 457.0f, 10.0f, 50.0f);
             putKnob (*s.mix, smallX (k, 2), 457.0f, 10.0f, 50.0f);
         }
+        update();
     }
 private:
     void paintBody (juce::Graphics& g) override
     {
         const auto& t = themeOf (*this);
         text (g, 30.0f, 394.0f, "ORDER", col::muted, 7.5f, W::bold, -1, 0.8f);
-        para (g, "keeps the sub clean under it", 76.0f, 476.0f, 66.0f, 7.5f, col::label);
+        const bool bands = (int) proc.getPlain ("grit_order") == 2;
+        para (g, bands ? "The SPLITS set where the lows, mids and highs meet."
+                       : "LOW END keeps the sub clean under the grit.", 30.0f, 482.0f, 112.0f, 7.0f, col::label);
+        static const char* bandName[] = { "LOWS", "MIDS", "HIGHS" };
         for (int k = 0; k < kNumStages; ++k)
         {
             const int type = (int) proc.getPlain (stageId (k, "type"));
-            card (g, cardRect (k), juce::String (k + 1), shortType (type), type > 0);
+            card (g, cardRect (k), juce::String (k + 1), bands ? juce::String (bandName[k]) + "  " + shortType (type) : juce::String (shortType (type)), type > 0);
             const auto r = graphBox (k); graphFrame (g, r);
             const float drive = proc.getPlain (stageId (k, "drive")) / 100.0f, bias = proc.getPlain (stageId (k, "bias")) / 100.0f;
             juce::Path p;
@@ -451,10 +469,119 @@ private:
             strokeGlow (g, p, type > 0 ? t.hi : col::muted, 1.1f, type > 0 ? 0.8f : 0.0f);
         }
     }
+public:
+    void update() override
+    {
+        const bool bands = (int) proc.getPlain ("grit_order") == 2;
+        if (xlo.isVisible() != bands) { xlo.setVisible (bands); xhi.setVisible (bands); repaint(); }
+    }
+private:
     struct Stage { std::unique_ptr<ChoiceBox> type; std::unique_ptr<Knob> drive, tone, bias, mix; };
-    ChoiceChips order;
-    Knob clean;
+    ChoiceBox order;
+    Knob clean, xlo, xhi;
     std::array<Stage, kNumStages> stages;
+};
+
+//============================================================================== FILTER
+class FilterEditor final : public ModuleEditor
+{
+public:
+    explicit FilterEditor (ToxnAudioProcessor& p)
+        : ModuleEditor (p, kFilter), type (p.apvts, "filt_type", { "LOW-PASS", "BAND-PASS" }, true),
+          cutoff (p.apvts, "filt_cutoff", "CUTOFF"), reso (p.apvts, "filt_reso", "RESO"), key (p.apvts, "filt_key", "KEY FOLLOW"),
+          drive (p.apvts, "filt_drive", "DRIVE"), clean (p.apvts, "grit_clean", "LOW END")
+    {
+        blurb = "A resonant drive filter. Sweep it from the MOVE matrix.";
+        type.gap = 4; type.setFontSize (8.0f);
+        cutoff.format = [] (float v) { return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz"; };
+    }
+    void resized() override
+    {
+        put (type, 30.0f, 406.0f, 110.0f, 48.0f);
+        putKnob (cutoff, cardX (0) + 44.0f, 371.0f, 23.0f, 70.0f);
+        putKnob (reso, cardX (1) + 44.0f, 371.0f, 23.0f, 70.0f);
+        putKnob (key, cardX (2) + 44.0f, 371.0f, 23.0f, 70.0f);
+        putKnob (clean, smallX (0, 0), 457.0f, 10.0f, 50.0f);
+        putKnob (drive, smallX (1, 0), 457.0f, 10.0f, 50.0f);
+    }
+    void update() override
+    {
+        const float hz = proc.getEngine().cutoffNow.load();
+        if (std::abs (hz - shownHz) > 0.5f) { shownHz = hz; repaint(); }
+    }
+private:
+    /** The filter's response in dB at f, as the engine runs it. */
+    static float responseDb (float f, float fc, float q, bool bp)
+    {
+        const float w = f / fc;
+        const float den = std::sqrt ((1.0f - w * w) * (1.0f - w * w) + (w / q) * (w / q));
+        const float mag = bp ? (w / q) / den * std::sqrt (q) : 1.0f / den;
+        return juce::Decibels::gainToDecibels (mag, -60.0f);
+    }
+    void paintBody (juce::Graphics& g) override
+    {
+        const auto& t = themeOf (*this);
+        const bool on = moduleOn();
+        const bool bp = proc.getPlain ("filt_type") > 0.5f;
+        const float r01 = proc.getPlain ("filt_reso") / 100.0f;
+        const float q = 0.5f + r01 * r01 * 11.5f;
+        text (g, 30.0f, 394.0f, "TYPE", col::muted, 7.5f, W::bold, -1, 0.8f);
+        para (g, "LOW-PASS darkens. BAND-PASS keeps a narrow band, so it talks.", 30.0f, 462.0f, 112.0f, 7.3f, col::label);
+        card (g, cardRect (0), "1", "CUTOFF", on);
+        card (g, cardRect (1), "2", "RESONANCE", on);
+        card (g, cardRect (2), "3", "KEY + MOD", on);
+
+        // response: the knob's setting faint, the live cutoff bright
+        {
+            const auto r = graphBox (0); graphFrame (g, r);
+            auto curve = [&] (float fc)
+            {
+                juce::Path p;
+                for (int i = 0; i <= 60; ++i)
+                {
+                    const float f = 30.0f * std::pow (600.0f, (float) i / 60.0f);
+                    const float db = juce::jlimit (-36.0f, 18.0f, responseDb (f, fc, q, bp));
+                    const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 60.0f;
+                    const float y = r.getY() + 4.0f + (r.getHeight() - 8.0f) * (18.0f - db) / 54.0f;
+                    if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                }
+                return p;
+            };
+            const float set = proc.getPlain ("filt_cutoff");
+            g.setColour (col::muted.withAlpha (0.6f));
+            g.strokePath (curve (set), juce::PathStrokeType (0.8f));
+            const float live = on && proc.getEngine().envNow.load() > 0.001f ? shownHz : set;
+            strokeGlow (g, curve (live), on ? t.hi : col::muted, 1.1f, on ? 0.8f : 0.0f);
+        }
+        // drive: the curve the sound is pushed through
+        {
+            const auto r = graphBox (1); graphFrame (g, r);
+            const float d = proc.getPlain ("filt_drive") / 100.0f, gn = 1.0f + 7.0f * d;
+            juce::Path p;
+            for (int i = 0; i <= 60; ++i)
+            {
+                const float u = -1.0f + 2.0f * (float) i / 60.0f;
+                const float y = d > 0.001f ? std::tanh (u * gn) / gn * (1.0f + d) : u;
+                const float px = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (u + 1.0f) * 0.5f;
+                const float py = r.getCentreY() - juce::jlimit (-1.0f, 1.0f, y) * (r.getHeight() - 8.0f) * 0.5f;
+                if (i == 0) p.startNewSubPath (px, py); else p.lineTo (px, py);
+            }
+            strokeGlow (g, p, on ? t.hi : col::muted, 1.1f, on ? 0.8f : 0.0f);
+        }
+        // where the cutoff is right now, on a 30 Hz to 18 kHz scale
+        {
+            const auto r = graphBox (2); graphFrame (g, r);
+            const float lv = std::log (juce::jlimit (30.0f, 18000.0f, shownHz) / 30.0f) / std::log (600.0f);
+            segMeter (g, { r.getX() + 22.0f, r.getY() + 6.0f, 14.0f, r.getHeight() - 12.0f }, on ? lv : 0.0f, 12, t.lo, t.acc, t.hi);
+        }
+        para (g, "Rings at the cutoff. DRIVE pushes the sound in harder.", cardX (1) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        para (g, "Cutoff follows the note. Sweep it in the MOVE matrix.", cardX (2) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        para (g, "Send MOVE, ENV or VELOCITY to FILTER for wah, yoi and plucks.", cardX (2) + 10.0f, 460.0f, cardW() - 20.0f, 7.3f, col::muted);
+    }
+    ChoiceChips type;
+    BigKnob cutoff, reso, key;
+    SmallKnob drive, clean;
+    float shownHz = 1200.0f;
 };
 
 //============================================================================== TALK
@@ -565,44 +692,116 @@ private:
 };
 
 //============================================================================== MOVE
+namespace
+{
+/** One cell of the mod matrix: drag up or down to send a source to a destination. Double-click resets it. */
+class ModCell final : public juce::Slider
+{
+public:
+    ModCell (APVTS& s, const std::string& pid) : def (findDef (pid))
+    {
+        setSliderStyle (juce::Slider::RotaryVerticalDrag);
+        setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        setMouseDragSensitivity (160);
+        setVelocityBasedMode (false);
+        setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+        attach = std::make_unique<APVTS::SliderAttachment> (s, pid, *this);
+        setDoubleClickReturnValue (true, def->def);
+        setTooltip (juce::String (def->tip) + " Drag up or down, double-click to reset.");
+        onValueChange = [this] { repaint(); };
+    }
+    void paint (juce::Graphics& g) override
+    {
+        const auto& t = themeOf (*this);
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        const float v = (float) getValue();
+        const bool bipolar = def->min < 0.0f;
+        const float amt = bipolar ? v / def->max : v / def->max;   // -1..1 or 0..1
+        const bool live = std::abs (v) > (def->unit == "st" ? 0.05f : 0.5f);
+        drawPanel (g, r, live ? col::well.interpolatedWith (t.deep, 0.5f) : col::well, live ? t.acc.withAlpha (0.55f) : rgb (40, 40, 50), 3.0f);
+        const auto in = r.reduced (2.5f);
+        g.setColour (t.acc.withAlpha (0.55f));
+        if (bipolar)
+        {
+            const float cy = in.getCentreY(), h = in.getHeight() * 0.5f * std::abs (amt);
+            g.fillRoundedRectangle (in.getX(), amt >= 0.0f ? cy - h : cy, in.getWidth(), std::max (0.0f, h), 1.5f);
+            g.setColour (rgb (60, 60, 72)); g.fillRect (in.getX(), cy, in.getWidth(), 0.8f);
+        }
+        else
+        {
+            const float h = in.getHeight() * amt;
+            g.fillRoundedRectangle (in.getX(), in.getBottom() - h, in.getWidth(), h, 1.5f);
+        }
+        juce::String s;
+        if (! live) s = "-";
+        else if (def->unit == "st") s = (v > 0.0f ? "+" : "") + juce::String (v, std::abs (v) < 10.0f && std::abs (v - std::round (v)) > 0.05f ? 1 : 0);
+        else s = (bipolar && v > 0.0f ? "+" : "") + juce::String (juce::roundToInt (v));
+        text (g, r.getCentreX(), r.getCentreY() - 5.0f, s, live ? juce::Colours::white : rgb (90, 90, 104), 8.0f, W::bold, 0);
+    }
+private:
+    const ParamDef* def;
+    std::unique_ptr<APVTS::SliderAttachment> attach;
+};
+} // namespace
+
 class MoveEditor final : public ModuleEditor
 {
 public:
     explicit MoveEditor (ToxnAudioProcessor& p)
         : ModuleEditor (p, kMove), start (p.apvts, "move_retrig", { "SONG", "EACH NOTE" }, true),
           lines (p.apvts, "move_shape", { "SMOOTH", "LINE", "STEP" }), rate (p.apvts, "move_rate"),
-          toVowel (p.apvts, "move_to_vowel", "VOWEL"), toGrit (p.apvts, "move_to_grit", "GRIT"), toPitch (p.apvts, "move_to_pitch", "PITCH"),
-          toVol (p.apvts, "move_to_vol", "CHOP"), toComb (p.apvts, "move_to_comb", "COMB")
+          atk (p.apvts, "menv_attack", "ENV ATK"), dec (p.apvts, "menv_decay", "ENV DEC")
     {
-        blurb = "A wobble you draw, in time with your track. Draw it in the lane below.";
+        blurb = "Draw a wobble in the lane below, then route it in the matrix.";
         start.gap = 4; start.setFontSize (8.0f);
         lines.gap = 3; lines.setFontSize (7.0f);
         static const char* names[] = { "WOBBLE", "TRILL", "SAW DOWN", "SAW UP", "SQUARE", "CHOP" };
         for (int i = 0; i < 6; ++i)
         {
             auto* b = shapes.add (new juce::TextButton (names[i]));
-            styleChip (*b, 8.0f);
+            styleChip (*b, 7.5f);
             b->setTooltip ("Fills the MOVE lane with a " + juce::String (names[i]).toLowerCase() + " shape. You can draw over it afterwards.");
             b->onClick = [this, i] { applyShape (i); };
         }
-        for (auto* k : { &toVowel, &toGrit, &toPitch, &toVol, &toComb })
-        {
-            k->titleSize = 7.5f; k->valueSize = 8.5f; k->titleH = 13; k->valueH = 15;
-        }
+        for (int s = 0; s < kModSources; ++s)
+            for (int d = 0; d < kModDests; ++d)
+            {
+                const auto id = modId (s, d);
+                cells[(size_t) s][(size_t) d] = id.empty() ? nullptr : std::make_unique<ModCell> (p.apvts, id);
+            }
+        auto ms = [] (float v) { return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + " s" : juce::String (juce::roundToInt (v)) + " ms"; };
+        atk.format = ms; dec.format = ms;
     }
     void resized() override
     {
         put (start, 30.0f, 406.0f, 110.0f, 48.0f);
         put (lines, 30.0f, 476.0f, 110.0f, 18.0f);
-        const float w1 = 250.0f;
-        put (rate, 164.0f, 348.0f, w1 - 24.0f, 18.0f);
+        put (rate, 164.0f, 348.0f, 176.0f, 18.0f);
         for (int i = 0; i < shapes.size(); ++i)
-            put (*shapes[i], 164.0f + (float) (i % 3) * 76.0f, 384.0f + (float) (i / 3) * 28.0f, 72.0f, 22.0f);
-        Knob* ks[] = { &toVowel, &toGrit, &toPitch, &toVol, &toComb };
-        const float x0 = 152.0f + w1 + 10.0f, w2 = 690.0f - x0;
-        for (int i = 0; i < 5; ++i) putKnob (*ks[i], x0 + 14.0f + (w2 - 28.0f) * ((float) i + 0.5f) / 5.0f, 384.0f, 16.0f, 52.0f);
+            put (*shapes[i], 164.0f + (float) (i % 3) * 60.0f, 380.0f + (float) (i / 3) * 26.0f, 56.0f, 21.0f);
+        for (int s = 0; s < kModSources; ++s)
+            for (int d = 0; d < kModDests; ++d)
+                if (auto& c = cells[(size_t) s][(size_t) d])
+                    put (*c, cellX (d), rowY (s), cellW() - 3.0f, 21.0f);
+        putKnob (atk, 396.0f, 438.0f, 9.0f, 44.0f);
+        putKnob (dec, 440.0f, 438.0f, 9.0f, 44.0f);
+    }
+    void update() override
+    {
+        auto& e = proc.getEngine();
+        const bool on = moduleOn();
+        const float now[kModSources] = { on ? e.moveValue.load() : 0.0f, on ? e.modEnvNow.load() : 0.0f, on ? e.velNow.load() : 0.0f };
+        bool changed = false;
+        for (int s = 0; s < kModSources; ++s)
+            if (std::abs (now[s] - srcNow[(size_t) s]) > 0.01f) { srcNow[(size_t) s] = now[s]; changed = true; }
+        if (changed) repaint();
     }
 private:
+    static constexpr float matX = 362.0f, matW = 328.0f, labelW = 58.0f;
+    static float cellW() { return (matW - 20.0f - labelW) / (float) kModDests; }
+    static float cellX (int d) { return matX + 10.0f + labelW + (float) d * cellW(); }
+    static float rowY (int s) { return 358.0f + (float) s * 25.0f; }
+
     void applyShape (int s)
     {
         proc.beginBulkEdit();
@@ -627,21 +826,62 @@ private:
     }
     void paintBody (juce::Graphics& g) override
     {
+        const auto& t = themeOf (*this);
+        const bool on = moduleOn();
         text (g, 30.0f, 394.0f, "START", col::muted, 7.5f, W::bold, -1, 0.8f);
         text (g, 30.0f, 464.0f, "LINES", col::muted, 7.5f, W::bold, -1, 0.8f);
-        const juce::Rectangle<float> c1 (152.0f, cardY, 250.0f, cardH), c2 (412.0f, cardY, 278.0f, cardH);
+        const juce::Rectangle<float> c1 (152.0f, cardY, 200.0f, cardH), c2 (matX, cardY, matW, cardH);
         card (g, c1, "1", "SHAPE");
-        card (g, c2, "2", "MOVES");
-        text (g, 164.0f, 445.0f, "Pick a start, then draw your own in the lane below.", col::label, 7.8f, W::medium);
-        text (g, 164.0f, 462.0f, "RATE sets how long one pass takes, in time with your track.", col::muted, 7.5f, W::medium);
-        para (g, "How far the wobble pushes each part of the sound. Plus or minus sets which way.", 424.0f, 349.0f, 254.0f, 7.8f, col::label);
-        para (g, "VOWEL is the classic talking wobble. CHOP cuts the volume for riddim gaps. COMB sweeps the metal ring for laser sounds.",
-              424.0f, 456.0f, 254.0f, 7.5f, col::muted);
+        card (g, c2, "2", "MOD MATRIX", on);
+        para (g, "Pick a start, then draw your own in the lane below.", 164.0f, 438.0f, 176.0f, 7.6f, col::label);
+        para (g, "RATE sets how long one pass takes, in time with your track.", 164.0f, 466.0f, 176.0f, 7.3f, col::muted);
+
+        // column titles
+        static const char* head[] = { "PITCH", "SHAPE", "FILTER", "GROWL", "GRIT", "VOWEL", "COMB", "CHOP" };
+        for (int d = 0; d < kModDests; ++d)
+            text (g, cellX (d) + (cellW() - 3.0f) * 0.5f, 345.0f, head[d], col::muted, 6.0f, W::bold, 0, 0.2f);
+        // rows: the source's name and what it is doing right now
+        static const char* src[] = { "MOVE", "ENV", "VELOCITY" };
+        for (int s = 0; s < kModSources; ++s)
+        {
+            const float y = rowY (s);
+            text (g, matX + 10.0f, y + 2.5f, src[s], on ? col::text : col::muted, 7.5f, W::extraBold, -1, 0.4f);
+            const juce::Rectangle<float> bar (matX + 10.0f, y + 14.0f, labelW - 12.0f, 3.0f);
+            g.setColour (rgb (36, 36, 44)); g.fillRoundedRectangle (bar, 1.5f);
+            g.setColour (t.acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, srcNow[(size_t) s])), 1.5f);
+        }
+        // CHOP is MOVE's alone
+        for (int s = 1; s < kModSources; ++s)
+        {
+            const juce::Rectangle<float> r (cellX (kDestChop), rowY (s), cellW() - 3.0f, 21.0f);
+            g.setColour (rgb (30, 30, 37)); g.fillRoundedRectangle (r, 3.0f);
+        }
+        // the MOD ENV's shape
+        {
+            const juce::Rectangle<float> r (466.0f, 444.0f, 46.0f, 38.0f);
+            graphFrame (g, r);
+            const float a = proc.getPlain ("menv_attack"), d = proc.getPlain ("menv_decay");
+            const float total = a + d * 1.2f + 1.0f;
+            juce::Path p;
+            p.startNewSubPath (r.getX() + 3.0f, r.getBottom() - 3.0f);
+            for (int i = 0; i <= 40; ++i)
+            {
+                const float tm = total * (float) i / 40.0f;
+                const float v = tm < a ? tm / std::max (1.0f, a) : std::exp (-4.6f * (tm - a) / std::max (10.0f, d));
+                p.lineTo (r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 40.0f, r.getBottom() - 3.0f - v * (r.getHeight() - 6.0f));
+            }
+            strokeGlow (g, p, on ? t.hi : col::muted, 1.0f, on ? 0.7f : 0.0f);
+        }
+        text (g, 489.0f, 433.0f, "MOD ENV", col::muted, 6.0f, W::bold, 0, 0.6f);
+        para (g, "Drag a cell up or down to send a source there, double-click to clear it. ENV rises and falls on each hit. "
+                 "VELOCITY follows how hard you play.", 522.0f, 440.0f, 158.0f, 7.0f, col::muted);
     }
     ChoiceChips start, lines;
     ChoiceBox rate;
     juce::OwnedArray<juce::TextButton> shapes;
-    Knob toVowel, toGrit, toPitch, toVol, toComb;
+    std::array<std::array<std::unique_ptr<ModCell>, kModDests>, kModSources> cells;
+    SmallKnob atk, dec;
+    std::array<float, kModSources> srcNow {};
 };
 
 //============================================================================== SQUASH
@@ -835,6 +1075,7 @@ std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor& p, int m)
     switch (m)
     {
         case kGrit:   return std::make_unique<GritEditor> (p);
+        case kFilter: return std::make_unique<FilterEditor> (p);
         case kTalk:   return std::make_unique<TalkEditor> (p);
         case kMove:   return std::make_unique<MoveEditor> (p);
         case kSquash: return std::make_unique<SquashEditor> (p);
@@ -844,8 +1085,68 @@ std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor& p, int m)
 }
 
 //============================================================================== MASTER
+GrowlFader::GrowlFader (APVTS& s)
+{
+    setSliderStyle (juce::Slider::LinearVertical);
+    setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    setSliderSnapsToMousePosition (false);
+    setVelocityBasedMode (false);
+    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+    attach = std::make_unique<APVTS::SliderAttachment> (s, "growl", *this);
+    setDoubleClickReturnValue (true, 0.0);
+    setTooltip (def ("growl").tip);
+    onValueChange = [this] { repaint(); };
+}
+
+juce::Rectangle<float> GrowlFader::trackArea() const
+{
+    auto r = getLocalBounds().toFloat();
+    return { r.getX() + 6.0f, r.getY() + 7.0f, 12.0f, r.getHeight() - 14.0f };
+}
+
+void GrowlFader::paint (juce::Graphics& g)
+{
+    const auto& t = themeOf (*this);
+    const auto tr = trackArea();
+    const float v = (float) (getValue() / 100.0);
+    drawPanel (g, tr, col::well, rgb (40, 40, 50), 4.0f);
+    auto yAt = [&] (float u) { return tr.getBottom() - 2.0f - (tr.getHeight() - 4.0f) * u; };
+    // the three zones: WAH, CRUSH from 55 %, RISE from 70 %
+    const juce::Rectangle<float> in = tr.reduced (2.0f);
+    if (v > 0.0f)
+    {
+        juce::ColourGradient grad (t.lo, 0.0f, in.getBottom(), t.hi, 0.0f, in.getY(), false);
+        grad.addColour (0.55, t.acc);
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (in.withTop (yAt (v)), 2.5f);
+    }
+    struct Z { float at; const char* name; };
+    const Z zones[] = { { 0.0f, "WAH" }, { 0.55f, "CRUSH" }, { 0.7f, "RISE" } };
+    for (auto& z : zones)
+    {
+        const float y = yAt (z.at);
+        if (z.at > 0.0f) { g.setColour (rgb (90, 90, 104)); g.fillRect (tr.getRight() + 2.0f, y, 4.0f, 1.0f); }
+        const float ty = z.at > 0.0f ? y - 9.0f : yAt (0.27f) - 4.0f;
+        text (g, tr.getRight() + 8.0f, ty, z.name, v >= z.at && v > 0.0f ? col::text : rgb (100, 100, 112), 6.0f, W::bold, -1, 0.5f);
+    }
+    // the cap
+    const float cy = yAt (v);
+    const juce::Rectangle<float> cap (tr.getX() - 5.0f, cy - 4.0f, tr.getWidth() + 10.0f, 8.0f);
+    drawGlow (g, cap, t.acc, 3.0f, 4.0f, 0.6f + v);
+    g.setColour (juce::Colours::white); g.fillRoundedRectangle (cap, 2.5f);
+    g.setColour (t.acc); g.fillRect (cap.getX() + 3.0f, cy - 0.5f, cap.getWidth() - 6.0f, 1.0f);
+    // where the modulation has it right now
+    if (live >= 0.0f && std::abs (live - v) > 0.01f)
+    {
+        const float ly = yAt (live);
+        drawGlow (g, { tr.getCentreX() - 2.5f, ly - 2.5f, 5.0f, 5.0f }, t.hi, 3.0f, 4.0f, 1.0f);
+        g.setColour (t.hi); g.fillEllipse (tr.getCentreX() - 2.5f, ly - 2.5f, 5.0f, 5.0f);
+    }
+}
+
 MasterPanel::MasterPanel (ToxnAudioProcessor& p)
-    : proc (p), mangle (p.apvts, "mangle"), mono (p.apvts, "mono_below", "SUB MONO"), width (p.apvts, "width"), clip (p.apvts, "clip")
+    : proc (p), mangle (p.apvts, "mangle"), mono (p.apvts, "mono_below", "SUB MONO"), width (p.apvts, "width"), clip (p.apvts, "clip"),
+      growl (p.apvts)
 {
     mangle.showTitle = false; mangle.showValue = false;
     mangle.track (2.0f);
@@ -864,12 +1165,14 @@ void MasterPanel::update()
         else if (hold[(size_t) c] > 0) --hold[(size_t) c];
         else pk[(size_t) c] = std::max (l, pk[(size_t) c] - 0.015f);
     }
+    growl.live = e.envNow.load() > 0.001f ? e.growlNow.load() : -1.0f;
     repaint();
 }
 
 void MasterPanel::resized()
 {
-    put (mangle, 810.0f, 348.0f, 72.0f, 72.0f);
+    put (mangle, 762.0f, 348.0f, 72.0f, 72.0f);
+    put (growl, 904.0f, 346.0f, 60.0f, 94.0f);
     putKnob (mono, 748.0f, 465.0f, 10.0f, 56.0f);
     putKnob (width, 812.0f, 465.0f, 10.0f, 56.0f);
     putKnob (clip, 876.0f, 465.0f, 10.0f, 56.0f);
@@ -881,9 +1184,13 @@ void MasterPanel::paintBoard (juce::Graphics& g)
     drawPanel (g, box(), col::panel.interpolatedWith (t.deep, 0.35f), col::edge.interpolatedWith (t.acc, 0.35f), 6.0f);
     text (g, 722.0f, 316.0f, "MASTER", col::text, 9.5f, W::extraBold, -1, 2.4f);
     text (g, 970.0f, 317.0f, "after the chain", col::muted, 7.5f, W::medium, 1);
-    text (g, 846.0f, 332.0f, "MANGLE", col::text, 10.0f, W::extraBold, 0, 1.4f);
-    text (g, 846.0f, 424.0f, juce::String (juce::roundToInt (proc.getPlain ("mangle"))) + "%", col::text, 15.0f, W::bold, 0);
-    text (g, 846.0f, 445.0f, "pushes every module at once", col::muted, 8.0f, W::medium, 0);
+    text (g, 798.0f, 332.0f, "MANGLE", col::text, 10.0f, W::extraBold, 0, 1.4f);
+    text (g, 798.0f, 424.0f, juce::String (juce::roundToInt (proc.getPlain ("mangle"))) + "%", col::text, 15.0f, W::bold, 0);
+    text (g, 798.0f, 445.0f, "pushes every module at once", col::muted, 8.0f, W::medium, 0);
+    g.setColour (col::edge.interpolatedWith (t.acc, 0.25f));
+    g.fillRect (878.0f, 330.0f, 1.0f, 122.0f);
+    text (g, 932.0f, 332.0f, "GROWL", col::text, 10.0f, W::extraBold, 0, 1.4f);
+    text (g, 922.0f, 442.0f, juce::String (juce::roundToInt (proc.getPlain ("growl"))) + "%", proc.getPlain ("growl") > 0.5f ? t.hi : col::text, 11.0f, W::bold, 0);
     g.setColour (col::edge.interpolatedWith (t.acc, 0.25f));
     g.fillRect (722.0f, 460.0f, 248.0f, 1.0f);
     for (int c = 0; c < 2; ++c)
@@ -1036,11 +1343,16 @@ void MoveLane::paintBoard (juce::Graphics& g)
     }
 
     juce::StringArray to;
-    if (std::abs (proc.getPlain ("move_to_vowel")) > 0.5f) to.add ("TALK");
-    if (std::abs (proc.getPlain ("move_to_grit")) > 0.5f) to.add ("GRIT");
-    if (std::abs (proc.getPlain ("move_to_pitch")) > 0.05f) to.add ("PITCH");
-    if (proc.getPlain ("move_to_vol") > 0.5f) to.add ("CHOP");
-    if (std::abs (proc.getPlain ("move_to_comb")) > 0.05f) to.add ("COMB");
+    {
+        static const char* nm[] = { "PITCH", "SHAPE", "FILTER", "GROWL", "GRIT", "TALK", "COMB", "CHOP" };
+        for (int d = 0; d < kModDests; ++d)
+        {
+            const auto id = modId (0, d);
+            const bool st = d == kDestPitch || d == kDestFilter || d == kDestComb;
+            if (std::abs (proc.getPlain (id)) > (st ? 0.05f : 0.5f)) to.add (nm[d]);
+        }
+        if (to.size() > 4) { to.removeRange (4, to.size()); to.add ("..."); }
+    }
     text (g, 970.0f, 538.5f, to.isEmpty() ? juce::String ("TO: NOTHING YET") : "TO: " + to.joinIntoString (", "), col::label, 7.5f, W::bold, 1, 0.4f);
 
     const auto L = lane();

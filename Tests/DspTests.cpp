@@ -164,7 +164,7 @@ int main()
     std::printf ("MANGLE and modules\n");
     {
         auto clean = render (defaults(), { { 0.0, 0.8, 36 } }, 1.0);
-        auto p = defaults(); p.gritOn = p.talkOn = p.moveOn = true; p.mangle = 0.0f; p.toVol = 1.0f;
+        auto p = defaults(); p.gritOn = p.talkOn = p.moveOn = true; p.mangle = 0.0f; p.moveTo (kDestChop) = 1.0f;
         auto b = render (p, { { 0.0, 0.8, 36 } }, 1.0);
         CHECK (maxDiff (clean, b) == 0.0f, "MANGLE at 0%% gives the clean 808 exactly");
     }
@@ -177,7 +177,7 @@ int main()
                "GRIT type %d adds harmonics (%.4f vs clean %.4f)", type, brightness (b, sr, 0.1, 0.5), brightness (c, sr, 0.1, 0.5));
     }
     {
-        auto p = defaults(); p.gritOn = true; p.gritParallel = true; p.gritType = { 3, 2, 1 };
+        auto p = defaults(); p.gritOn = true; p.gritMode = 1; p.gritType = { 3, 2, 1 };
         auto b = render (p, { { 0.0, 0.6, 36 } }, 0.6);
         CHECK (allFinite (b) && peak (b, sr, 0, 0.6) <= 1.0f, "GRIT in parallel stays clean of NaNs and under 0 dB");
     }
@@ -191,7 +191,7 @@ int main()
         CHECK (allFinite (comb) && rms (comb, sr, 0.1, 0.5) > 0.02f, "TALK comb rings without blowing up");
     }
     {
-        auto p = defaults(); p.moveOn = true; p.toVol = 1.0f; p.toVowel = 0.0f; p.toGrit = 0.0f; p.moveRate = 2; p.holdNote = true;
+        auto p = defaults(); p.moveOn = true; p.moveTo (kDestChop) = 1.0f; p.moveTo (kDestVowel) = 0.0f; p.moveTo (kDestGrit) = 0.0f; p.moveRate = 2; p.holdNote = true;
         p.dropSt = 0.0f; p.moveShape = 2;
         for (int i = 0; i < kMovePoints; ++i) p.points[(size_t) i] = i < 8 ? 1.0f : 0.0f;
         auto b = render (p, { { 0.0, 1.0, 36 } }, 1.0);
@@ -216,6 +216,94 @@ int main()
         auto a = render (heavy(), { { 0.0, 0.3, 36 }, { 0.25, 0.3, 39 } }, 0.7, sr, 512);
         auto b = render (heavy(), { { 0.0, 0.3, 36 }, { 0.25, 0.3, 39 } }, 0.7, sr, 61);
         CHECK (maxDiff (a, b) < 1.0e-4f, "the sound doesn't depend on the host's block size (diff %.6f)", maxDiff (a, b));
+    }
+
+    std::printf ("BANDS, FILTER, GROWL and the mod matrix\n");
+    {
+        auto p = defaults(); p.gritOn = true; p.gritType = { 0, 0, 0 }; p.wave = 3; p.shape = 0.4f;
+        p.gritMode = 0; auto serial = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        p.gritMode = 2; auto bands = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        CHECK (maxDiff (serial, bands) < 1.0e-4f, "GRIT BANDS split sums back to the input when all three are off (diff %.6f)", maxDiff (serial, bands));
+    }
+    {
+        auto p = defaults(); p.gritOn = true; p.gritMode = 2; p.cleanHz = 0.0f; p.click = 0.0f; p.dropSt = 0.0f;
+        p.gritDrive = { 0.9f, 0.9f, 0.9f };
+        p.gritType = { 2, 0, 0 }; auto lows = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        p.gritType = { 0, 0, 2 }; auto highs = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        CHECK (allFinite (lows) && peak (lows, sr, 0, 0.6) <= 1.0f, "GRIT BANDS stays finite and under 0 dB");
+        CHECK (brightness (lows, sr, 0.1, 0.5) > brightness (highs, sr, 0.1, 0.5) * 3.0f,
+               "GRIT BANDS only grits its own band: clipping the lows of a sine 808 tears it up, clipping the empty highs barely does (%.4f vs %.4f)",
+               brightness (lows, sr, 0.1, 0.5), brightness (highs, sr, 0.1, 0.5));
+    }
+    {
+        auto p = defaults(); p.wave = 3; p.shape = 0.3f; p.cleanHz = 0.0f;
+        auto open = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        p.filtOn = true; p.filtType = 0; p.filtHz = 300.0f; p.filtKey = 0.0f;
+        auto lp = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        CHECK (brightness (lp, sr, 0.1, 0.5) < brightness (open, sr, 0.1, 0.5) * 0.3f, "FILTER low-pass darkens a saw (%.4f vs %.4f)",
+               brightness (lp, sr, 0.1, 0.5), brightness (open, sr, 0.1, 0.5));
+        p.filtType = 1; p.filtReso = 1.0f; p.filtDrive = 1.0f; p.filtHz = 2000.0f; p.mangle = 1.0f;
+        auto bp = render (p, { { 0.0, 0.3, 36 }, { 0.3, 0.3, 43 } }, 0.6);
+        CHECK (allFinite (bp) && peak (bp, sr, 0, 0.6) <= 1.0f && rms (bp, sr, 0.1, 0.5) > 0.01f, "FILTER band-pass at full resonance and drive stays finite and under 0 dB (peak %.3f, rms %.4f)", peak (bp, sr, 0, 0.6), rms (bp, sr, 0.1, 0.5));
+    }
+    {
+        auto p = defaults(); p.filtOn = true; p.filtKey = 1.0f; p.filtHz = 500.0f; p.dropSt = 0.0f; p.holdNote = true;
+        Engine e1, e2;
+        render (p, { { 0.0, 0.5, 36 } }, 0.4, sr, 512, &e1);
+        render (p, { { 0.0, 0.5, 48 } }, 0.4, sr, 512, &e2);
+        const float r = e2.cutoffNow.load() / e1.cutoffNow.load();
+        CHECK (std::abs (r - 2.0f) < 0.05f, "FILTER key follow at 100%% opens an octave for an octave up (ratio %.3f)", r);
+    }
+    {
+        auto p = defaults(); p.moveOn = true; p.moveTo (kDestVowel) = 0.0f; p.moveTo (kDestGrit) = 0.0f;
+        p.wave = 3; p.shape = 0.3f; p.cleanHz = 0.0f; p.holdNote = true; p.dropSt = 0.0f;
+        p.filtOn = true; p.filtHz = 150.0f; p.filtKey = 0.0f;
+        p.mod[1][kDestFilter] = 48.0f; p.envDecayMs = 250.0f;
+        auto b = render (p, { { 0.0, 1.0, 36 } }, 1.0);
+        CHECK (brightness (b, sr, 0.0, 0.08) > brightness (b, sr, 0.6, 0.9) * 3.0f, "ENV > FILTER opens the filter at the hit and closes it (%.4f vs %.4f)",
+               brightness (b, sr, 0.0, 0.08), brightness (b, sr, 0.6, 0.9));
+    }
+    {
+        auto p = defaults(); p.moveOn = true; p.moveTo (kDestVowel) = 0.0f; p.moveTo (kDestGrit) = 0.0f; p.dropSt = 0.0f; p.holdNote = true;
+        p.mod[2][kDestPitch] = 12.0f;
+        auto hard = render (p, { { 0.0, 0.8, 36, 1.0f } }, 0.8);
+        const float f = pitchHz (hard, sr, 0.3, 0.7);
+        CHECK (std::abs (f - 130.8f) < 2.0f, "VELOCITY > PITCH: a full-velocity hit plays 12 semitones up (got %.1f Hz)", f);
+        p.moveOn = false;
+        auto off = render (p, { { 0.0, 0.8, 36, 1.0f } }, 0.8);
+        CHECK (std::abs (pitchHz (off, sr, 0.3, 0.7) - 65.41f) < 1.0f, "the matrix rests when MOVE is off");
+    }
+    {
+        auto p = defaults(); p.moveOn = true; p.moveTo (kDestVowel) = 0.0f; p.moveTo (kDestGrit) = 0.0f;
+        p.wave = 4; p.shape = 0.0f; p.holdNote = true; p.dropSt = 0.0f; p.mod[1][kDestShape] = 1.0f; p.envDecayMs = 200.0f;
+        auto b = render (p, { { 0.0, 1.0, 36 } }, 1.0);
+        CHECK (brightness (b, sr, 0.0, 0.06) > brightness (b, sr, 0.6, 0.9) * 3.0f, "ENV > SHAPE on the FM wave gives a bright FM hit that settles (%.4f vs %.4f)",
+               brightness (b, sr, 0.0, 0.06), brightness (b, sr, 0.6, 0.9));
+    }
+    {
+        auto p = defaults(); p.holdNote = true; p.dropSt = 0.0f;
+        Engine e1, e2;
+        p.growl = 0.6f; auto mid = render (p, { { 0.0, 0.5, 36 } }, 0.4, sr, 512, &e1);
+        CHECK (std::abs (e1.pitchNow.load() - 36.0f) < 0.01f, "GROWL below 70%% keeps the 808 in tune (MIDI %.2f)", e1.pitchNow.load());
+        p.growl = 1.0f; auto top = render (p, { { 0.0, 0.5, 36 } }, 0.4, sr, 512, &e2);
+        CHECK (std::abs (e2.pitchNow.load() - 48.0f) < 0.01f, "GROWL at 100%% rises exactly an octave (MIDI %.2f)", e2.pitchNow.load());
+        auto q = defaults(); q.wave = 3; q.cleanHz = 0.0f;
+        q.growl = 0.3f; auto wah = render (q, { { 0.0, 0.5, 36 } }, 0.5);
+        q.growl = 0.9f; auto crush = render (q, { { 0.0, 0.5, 36 } }, 0.5);
+        CHECK (allFinite (crush) && peak (crush, sr, 0, 0.5) <= 1.0f && rms (crush, sr, 0.1, 0.4) > 0.02f, "GROWL at 90%% is finite, under 0 dB and not silent");
+        CHECK (brightness (crush, sr, 0.1, 0.4) > brightness (wah, sr, 0.1, 0.4) * 1.5f, "GROWL gets brighter and crunchier as it goes up (%.4f vs %.4f)",
+               brightness (crush, sr, 0.1, 0.4), brightness (wah, sr, 0.1, 0.4));
+        auto clean = render (defaults(), { { 0.0, 0.5, 36 } }, 0.5);
+        auto zero = defaults(); zero.growl = 0.0f;
+        CHECK (maxDiff (clean, render (zero, { { 0.0, 0.5, 36 } }, 0.5)) == 0.0f, "GROWL at 0 leaves the sound exactly as it was");
+    }
+    {
+        auto p = heavy(); p.gritMode = 2; p.filtOn = true; p.filtType = 1; p.growl = 0.65f;
+        p.mod[0][kDestFilter] = 24.0f; p.mod[1][kDestGrowl] = 0.3f; p.mod[2][kDestShape] = 0.5f;
+        auto a = render (p, { { 0.0, 0.3, 36 }, { 0.25, 0.3, 39 } }, 0.7, sr, 512);
+        auto b = render (p, { { 0.0, 0.3, 36 }, { 0.25, 0.3, 39 } }, 0.7, sr, 61);
+        CHECK (allFinite (a) && peak (a, sr, 0, 0.7) <= 1.0f, "every new feature on at once is finite and under 0 dB");
+        CHECK (maxDiff (a, b) < 1.0e-4f, "with every new feature on, the sound still doesn't depend on the block size (diff %.6f)", maxDiff (a, b));
     }
 
     std::printf ("PRINT\n");

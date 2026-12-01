@@ -1,5 +1,6 @@
 #pragma once
-// TOXN - the whole sound engine: MIDI -> 808 voices (or the PRINT) -> GRIT -> TALK -> MOVE -> SQUASH -> master -> output.
+// TOXN - the whole sound engine: MIDI -> 808 voices (or the PRINT) -> GRIT -> FILTER -> TALK -> GROWL -> MOVE chop -> SQUASH -> master -> output.
+// The mod matrix (MOVE, MOD ENV, VELOCITY) is worked out per sample alongside the voices.
 #include <atomic>
 #include <memory>
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -41,7 +42,11 @@ public:
     std::atomic<int> hitCount { 0 }, hitPos { 0 };   // a new note (not a slide) started at this scope position
     std::atomic<float> outPeakCh[2] {};
     std::atomic<float> moveValue { 0.0f }, movePhase { 0.0f };
-    std::atomic<float> gritLevel { 0.0f }, talkLevel { 0.0f }, squashGr[3] {};
+    std::atomic<float> gritLevel { 0.0f }, filtLevel { 0.0f }, talkLevel { 0.0f }, squashGr[3] {};
+    std::atomic<float> modEnvNow { 0.0f };      // the MOD ENV right now, 0..1
+    std::atomic<float> velNow { 0.0f };         // velocity of the last hit, 0..1
+    std::atomic<float> growlNow { 0.0f };       // the GROWL fader with its modulation, 0..1
+    std::atomic<float> cutoffNow { 1200.0f };   // the FILTER cutoff right now, Hz
     std::atomic<float> vowelNow { 0.25f };
     std::atomic<float> pitchNow { 0.0f };       // the 808's pitch right now, as a MIDI note number
     std::atomic<float> envNow { 0.0f };
@@ -73,7 +78,7 @@ private:
     void noteOn (int note, float vel, const EngineParams& p, double ppqNow);
     void noteOff (int note, const EngineParams& p);
     void startVoice (Voice& v, int note, float vel, bool legato, const EngineParams& p, double ppqNow);
-    float renderVoice (Voice& v, const EngineParams& p, float bendSt, float moveSt);
+    float renderVoice (Voice& v, const EngineParams& p, float bendSt, float modSt, float shape);
 
     double sr = 44100.0;
     int maxBlock = 512;
@@ -93,9 +98,18 @@ private:
     Talk talk;
     Smoother vowelSm, sizeSm, talkMixSm, combSm;
     bool talkWasOn = false;
+    std::array<Svf, 2> bandSplit;     // GRIT BANDS crossovers (oversampled rate)
+    float bandXlo = -1.0f, bandXhi = -1.0f;
+    Svf filt;                         // FILTER
+    Smoother cutSm;                   // FILTER cutoff, as log2 Hz
+    bool filtWasOn = false;
+    Svf wah;                          // GROWL
+    float crushHold = 0.0f, crushCount = 0.0f;
     Squash squash;
     Smoother moveSm;
     double internalPpq = 0.0, lastNoteQ = 0.0;
+    double menvT = 1.0e9;             // seconds since the last hit, for the MOD ENV
+    float menvVel = 0.0f;             // velocity of the last hit
     Splitter monoSplit;
     DelayLine widthDelay;
     double widthLfo = 0.0;
@@ -109,6 +123,7 @@ private:
 
     // block buffers
     std::vector<float> dry, low, high, mv, upBuf;
+    std::vector<float> modFilt, modGrit, modVowel, modComb, growlArr;
 
     // offline render tap
     std::vector<float>* capture = nullptr;

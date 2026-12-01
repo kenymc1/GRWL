@@ -3,12 +3,14 @@
 An 808 sound design synth by McEastland Media Group, in the same family as HITT and CKT. Play it from a MIDI clip and it starts as a clean 808, then the tearout engine tears it up.
 
 - **808:** sine, triangle, square, saw or FM, with a pitch drop, click and a clean sub underneath. 808 DECAY fades each note like a classic 808; HOLD NOTE holds for as long as the MIDI note. MONO glides between overlapping notes; POLY plays up to 8 at once.
-- **GRIT:** three distortion stages (fold, clip, bitcrush, tube, rectify and more), in a row or side by side, with LOW END keeping the sub clean underneath.
+- **GRIT:** three distortion stages (fold, clip, bitcrush, tube, rectify and more), in a row, side by side, or as BANDS with a different type on the lows, mids and highs. LOW END keeps the sub clean underneath.
+- **FILTER:** a resonant drive filter, low-pass or band-pass, with key follow.
 - **TALK:** formant and comb filters that make the bass speak. Drag the TALK PAD to play the vowels.
-- **MOVE:** a wobble you draw in the lane, in time with your track, sent to the vowel, grit, pitch, volume (riddim chop) and comb.
+- **MOVE:** a wobble you draw in the lane, in time with your track, plus a **mod matrix**: MOVE, a MOD ENV and VELOCITY can each push the pitch, SHAPE (FM depth on the FM wave), FILTER, GROWL, GRIT, VOWEL and COMB, and MOVE can chop the volume. Drag a cell up or down.
 - **SQUASH:** heavy three-band squashing that drags the detail right up in your face.
 - **PRINT:** bounces the sound into a new layer that plays from your notes, so the whole chain can mangle it again.
 - **MANGLE:** one big knob that pushes every module at once.
+- **GROWL:** one fader beside MANGLE. Low settings sweep a wah, from about halfway it bitcrushes, and from 70% it rises in pitch to an octave up at 100%. Ride it, or send MOVE to it.
 
 ## Your look
 
@@ -23,7 +25,7 @@ VST3 and standalone on Mac and Windows, Audio Unit on Mac. Every control can be 
 
 ## Presets, snapshots, undo
 
-19 factory presets: Init, a clean 808 bank (Classic Boom, Deep Sub, Short Punchy, Knock, Long Glide, Square Bounce, Distorted Trap, FM Growl 808) and a tearout bank (Gutter Talk, Wobble Mouth, Riddim Chop, Laser Zap, Metal Growl, Screech Pit, Rectified Rage, Yoi Growl, Tearout Stack). Save your own with SAVE, press **ROLL** for a fresh idea, use four snapshots A to D, and UNDO and REDO.
+22 factory presets: Init, a clean 808 bank (Classic Boom, Deep Sub, Short Punchy, Knock, Long Glide, Square Bounce, Distorted Trap, FM Growl 808) and a tearout bank (Gutter Talk, Wobble Mouth, Riddim Chop, Laser Zap, Metal Growl, Screech Pit, Rectified Rage, Yoi Growl, Tearout Stack, Band Shred, Wah Ride, Filter Yoi, FM Snarl). Save your own with SAVE, press **ROLL** for a fresh idea, use four snapshots A to D, and UNDO and REDO.
 
 ## Building
 

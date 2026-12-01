@@ -47,6 +47,8 @@ if(TOXN_BUILD_PLUGIN)
         EDITOR_WANTS_KEYBOARD_FOCUS FALSE
         VST3_CATEGORIES Instrument Synth
         AU_MAIN_TYPE kAudioUnitType_MusicDevice
+        ICON_BIG Resources/icon/TOXN-icon-1024.png
+        ICON_SMALL Resources/icon/TOXN-icon-256.png
         COPY_PLUGIN_AFTER_BUILD FALSE)
 
     # Inter typeface (SIL Open Font License, see Resources/fonts/OFL.txt), embedded so TOXN looks the same on every computer.

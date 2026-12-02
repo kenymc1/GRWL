@@ -32,7 +32,7 @@ struct EngineParams
 
     // FILTER
     bool filtOn = false;
-    int filtType = 0;             // low-pass, band-pass
+    int filtType = 0;             // low-pass, band-pass, high-pass, notch
     float filtHz = 1200.0f, filtReso = 0.35f, filtDrive = 0.2f, filtKey = 0.5f;
 
     // TALK
@@ -45,6 +45,7 @@ struct EngineParams
     int moveRate = 2, moveShape = 0;
     bool moveEachNote = false;
     std::array<float, kMovePoints> points {};
+    int move2Rate = 3, move2Wave = 0;   // MOVE 2: a second synced wobble (sine, triangle, saw down, saw up, square, random)
     float envAttackMs = 0.0f, envDecayMs = 400.0f;
     /** The mod matrix, [source][destination] (see modSourceName / modDestName). Units: PITCH, FILTER and COMB in semitones,
         the rest as fractions (1 = 100 %). CHOP only exists for MOVE. */
@@ -71,6 +72,9 @@ struct EngineParams
     bool midOn = false;
     float midLevel = 0.8f, midFm = 0.4f, midFb = 0.3f, postDrive = 0.0f;   // TEAROUT LAYER
     int midRatio = 0;
+    int uniVoices = 1;            // UNISON: 1 = off
+    float uniDetune = 0.25f, uniSpread = 0.5f;
+    float noiseLevel = 0.0f, noiseColor = 0.5f;   // NOISE into the mangler
     float mangle = 0.5f, monoBelow = 120.0f, width = 0.3f, outDb = 0.0f;
     int clip = 1;
 };

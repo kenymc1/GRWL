@@ -3,11 +3,11 @@
 An 808 sound design synth by McEastlandAudio, in the same family as HITT and CKT. Play it from a MIDI clip and it starts as a clean 808, then the tearout engine tears it up.
 
 - **808:** sine, triangle, square, saw or FM, with a pitch drop, click and a clean sub underneath. 808 DECAY fades each note like a classic 808; HOLD NOTE holds for as long as the MIDI note. MONO glides between overlapping notes; POLY plays up to 8 at once.
-- **LAYER:** a tearout FM layer that plays with the 808 and only feeds the mangler, so the sub stays clean. Pick a ratio, then set FM and FEEDBACK from a smooth growl to a buzzing saw to a tear. MOVE (through SHAPE in the matrix) and GROWL push it further.
+- **LAYER:** a tearout FM layer that plays with the 808 and only feeds the mangler, so the sub stays clean. Pick a ratio, then set FM and FEEDBACK from a smooth growl to a buzzing saw to a tear. MOVE (through SHAPE in the matrix) and GROWL push it further. UNISON stacks up to 7 detuned copies and SPREAD spreads them wide, while the low end stays mono. NOISE adds rumble or hiss (COLOR) that goes into the mangler.
 - **GRIT:** three distortion stages (fold, clip, bitcrush, tube, rectify and more), in a row, side by side, or as BANDS with a different type on the lows, mids and highs. LOW END keeps the sub clean underneath.
-- **FILTER:** a resonant drive filter, low-pass or band-pass, with key follow.
+- **FILTER:** a resonant drive filter: low-pass, band-pass, high-pass or notch, with key follow.
 - **TALK:** formant and comb filters that make the bass speak. Drag the TALK PAD to play the vowels. DRIVE pushes the sound again after the mouths, so the vowels come out thick instead of thin.
-- **MOVE:** a wobble you draw in the lane, in time with your track, plus a **mod matrix**: MOVE, a MOD ENV and VELOCITY can each push the pitch, SHAPE (FM depth on the FM wave), FILTER, GROWL, GRIT, VOWEL and COMB, and MOVE can chop the volume. Drag a cell up or down.
+- **MOVE:** a wobble you draw in the lane, in time with your track, plus **MOVE 2**, a second synced wobble with its own rate and wave (sine, triangle, saws, square, random), so wobble and talk can move separately. The **mod matrix**: MOVE, MOVE 2, a MOD ENV and VELOCITY can each push the pitch, SHAPE (FM depth on the FM wave), FILTER, GROWL, GRIT, VOWEL and COMB, and MOVE can chop the volume. Drag a cell up or down.
 - **SQUASH:** OTT-style three-band squashing. Loud parts come down, quiet parts come up, and it gives the level back, so the growl gets dense without getting quieter.
 - **PRINT:** bounces the sound into a new layer that plays from your notes, so the whole chain can mangle it again.
 - **MANGLE:** one big knob that pushes every module at once.

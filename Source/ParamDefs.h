@@ -14,15 +14,15 @@ constexpr int kMovePoints = 16;   // points on the MOVE shape
 enum Module { kCore = 0, kLayer, kGrit, kFilter, kTalk, kMove, kSquash, kPrint, kNumModules };
 
 /** The mod matrix: sources (rows) and what they can push (columns). */
-constexpr int kModSources = 3;   // MOVE, ENV, VELOCITY
+constexpr int kModSources = 4;   // MOVE, ENV, VELOCITY, MOVE 2
 constexpr int kModDests = 8;     // PITCH, SHAPE, FILTER, GROWL, GRIT, VOWEL, COMB, CHOP
 enum ModDest { kDestPitch = 0, kDestShape, kDestFilter, kDestGrowl, kDestGrit, kDestVowel, kDestComb, kDestChop };
-inline const char* modSourceName (int s) { static const char* k[] = { "MOVE", "ENV", "VELOCITY" }; return k[s]; }
+inline const char* modSourceName (int s) { static const char* k[] = { "MOVE", "ENV", "VELOCITY", "MOVE 2" }; return k[s]; }
 inline const char* modDestName (int d) { static const char* k[] = { "PITCH", "SHAPE / FM", "FILTER", "GROWL", "GRIT", "VOWEL", "COMB", "CHOP" }; return k[d]; }
 /** The parameter id for one cell of the matrix, or "" where the cell is empty (only MOVE can CHOP). */
 inline std::string modId (int s, int d)
 {
-    static const char* src[] = { "move", "env", "vel" };
+    static const char* src[] = { "move", "env", "vel", "move2" };
     static const char* dst[] = { "pitch", "shape", "filter", "growl", "grit", "vowel", "comb", "vol" };
     if (d == 7 && s != 0) return {};
     return std::string (src[s]) + "_to_" + dst[d];
@@ -127,8 +127,9 @@ inline const std::vector<ParamDef>& paramDefs()
 
         // ---- FILTER
         B ("filt_on", "Filter On", false, "FILTER: a resonant drive filter after GRIT. Sweep it with the mod matrix for wah and yoi sounds.");
-        C ("filt_type", "Filter Type", { "Low-pass", "Band-pass" }, 0,
-           "LOW-PASS: keeps the lows and darkens the top. BAND-PASS: keeps a band around the cutoff, for a nasal, talking sound.");
+        C ("filt_type", "Filter Type", { "Low-pass", "Band-pass", "High-pass", "Notch" }, 0,
+           "LOW-PASS: keeps the lows and darkens the top. BAND-PASS: keeps a band around the cutoff, for a nasal, talking sound. "
+           "HIGH-PASS: thins the growl from below for screech (the 808's clean sub is not touched). NOTCH: cuts a hole at the cutoff, for hollow, phasey sweeps.");
         F ("filt_cutoff", "Cutoff", 30, 18000, 1200, "Hz", "Where the filter cuts. Sweep it with MOVE, ENV or VELOCITY in the MOVE matrix.", 1000);
         F ("filt_reso", "Resonance", 0, 100, 35, "%", "How much the filter rings at the cutoff. High settings whistle and scream.");
         F ("filt_drive", "Filter Drive", 0, 100, 20, "%", "Pushes the sound into the filter for a thicker, dirtier sweep.");
@@ -153,12 +154,15 @@ inline const std::vector<ParamDef>& paramDefs()
            "SONG: the wobble locks to your track's bars. EACH NOTE: it starts over on every new note.");
         for (int i = 0; i < kMovePoints; ++i)
             F (pointId (i), "Move Point " + std::to_string (i + 1), 0, 100, defaultPoint (i), "%", "A point of the MOVE shape. Drag it up and down in the lane.");
+        C ("move2_rate", "Move 2 Rate", moveRates(), 3, "MOVE 2: a second wobble with its own speed, in time with your track. Route it in the MOVE 2 row of the matrix.");
+        C ("move2_wave", "Move 2 Wave", { "Sine", "Triangle", "Saw Down", "Saw Up", "Square", "Random" }, 0,
+           "The shape of MOVE 2. RANDOM jumps to a new value every step, for stuttering, glitchy movement.");
         F ("menv_attack", "Env Attack", 0, 2000, 0, "ms", "MOD ENV: how long the envelope takes to rise at the start of each note.", 200);
         F ("menv_decay", "Env Decay", 10, 5000, 400, "ms", "MOD ENV: how long the envelope takes to fall back to zero.", 600);
         // the mod matrix: MOVE, ENV and VELOCITY rows
         {
-            const char* who[] = { "MOVE", "the MOD ENV", "how hard you hit the key" };
-            const char* shortName[] = { "Move", "Env", "Vel" };
+            const char* who[] = { "MOVE", "the MOD ENV", "how hard you hit the key", "MOVE 2" };
+            const char* shortName[] = { "Move", "Env", "Vel", "Move 2" };
             const float dflt[kModDests] = { 0, 0, 0, 0, 30, 70, 0, 0 };
             for (int s = 0; s < kModSources; ++s)
                 for (int dd = 0; dd < kModDests; ++dd)
@@ -207,6 +211,11 @@ inline const std::vector<ParamDef>& paramDefs()
         C ("mid_ratio", "Layer Ratio", { "1:1", "2:1", "3:2", "1:2" }, 0, "The FM ratio of the LAYER. 1:1 is a classic growl, 2:1 hollow, 3:2 metallic, 1:2 dark and huge.");
         F ("mid_fm", "Layer FM", 0, 100, 40, "%", "How hard the LAYER growls. MOVE (through SHAPE in the matrix) and GROWL push it further.");
         F ("mid_fb", "Layer Feedback", 0, 100, 30, "%", "Feeds the FM back on itself, from smooth to buzzing saw to noisy tear.");
+        I ("uni_voices", "Unison", 1, 7, 1, "", "LAYER: how many detuned copies of the 808's wave and the FM layer play at once. 1 is off. The copies sit above the low end, so the sub stays clean.");
+        F ("uni_detune", "Detune", 0, 100, 25, "%", "How far apart the unison copies are tuned. Low is a thick chorus, high is a wide, sour tear.");
+        F ("uni_spread", "Spread", 0, 100, 50, "%", "How far the unison copies spread across the speakers. Everything below SUB MONO stays in the middle.");
+        F ("noise_level", "Noise", 0, 100, 0, "%", "LAYER: noise that plays with each note and goes into the mangler, for hiss, grit and air.");
+        F ("noise_color", "Noise Color", 0, 100, 50, "%", "Dark rumble to bright hiss.");
         F ("post_drive", "Talk Drive", 0, 100, 0, "%", "With TALK on, drives the sound again after the mouths, so the vowels come out thick instead of thin.");
         F ("mangle", "Mangle", 0, 100, 50, "%",
            "Pushes every module at once. 50% plays them as you set them, 0% is the clean 808, 100% is twice as hard.");

@@ -162,6 +162,48 @@ inline const std::vector<FactoryPreset>& factoryPresets()
             { "filt_on", 1 }, { "filt_type", 0 }, { "filt_cutoff", 400 }, { "filt_reso", 45 }, { "filt_key", 50 },
             { "move_on", 1 }, { "move_to_vowel", 0 }, { "move_to_grit", 0 },
             { "env_to_shape", 80 }, { "env_to_filter", 36 }, { "menv_decay", 350 }, { "vel_to_grit", 40 } } });
+        // ---------------------------------------------------------------- UNISON, NOISE, MOVE 2 and the new filters
+        v.push_back ({ "Wide Snarl", "TEAROUT", "WIDE UNISON GROWL", withPoints ({
+            { "mid_on", 1 }, { "mid_level", 75 }, { "mid_ratio", 0 }, { "mid_fm", 30 }, { "mid_fb", 15 }, { "move_to_growl", 40 }, { "post_drive", 30 },
+            { "uni_voices", 5 }, { "uni_detune", 35 }, { "uni_spread", 70 },
+            { "osc_wave", 3 }, { "osc_shape", 35 }, { "amp_mode", 1 }, { "drop_amt", 4 }, { "sub_level", 60 },
+            { "grit_on", 1 }, { "grit_clean", 110 },
+            { "grit1_type", 3 }, { "grit1_drive", 50 }, { "grit2_type", 7 }, { "grit2_drive", 35 }, { "grit3_type", 1 }, { "grit3_drive", 25 },
+            { "talk_on", 1 }, { "talk_mode", 0 }, { "talk_vowel", 20 }, { "talk_reso", 75 },
+            { "move_on", 1 }, { "move_rate", 1 }, { "move_to_vowel", 90 }, { "move_to_grit", 25 },
+            { "squash_on", 1 }, { "squash_amt", 70 }, { "squash_up", 55 }, { "mangle", 40 }, { "width", 20 } },
+            { 0, 30, 70, 100, 100, 70, 30, 0, 0, 30, 70, 100, 100, 70, 30, 0 }) });
+        v.push_back ({ "Double Wob", "TEAROUT", "TWO WOBBLES", withPoints ({
+            { "mid_on", 1 }, { "mid_level", 80 }, { "mid_ratio", 1 }, { "mid_fm", 25 }, { "mid_fb", 20 }, { "post_drive", 25 },
+            { "osc_wave", 3 }, { "osc_shape", 30 }, { "amp_mode", 1 }, { "drop_amt", 0 }, { "sub_level", 60 },
+            { "grit_on", 1 }, { "grit1_type", 1 }, { "grit1_drive", 45 }, { "grit2_type", 3 }, { "grit2_drive", 35 }, { "grit3_type", 0 },
+            { "filt_on", 1 }, { "filt_type", 0 }, { "filt_cutoff", 700 }, { "filt_reso", 55 }, { "filt_drive", 30 }, { "filt_key", 50 },
+            { "talk_on", 1 }, { "talk_mode", 0 }, { "talk_vowel", 10 }, { "talk_reso", 60 },
+            { "move_on", 1 }, { "move_rate", 2 }, { "move_to_vowel", 75 }, { "move_to_grit", 15 },
+            { "move2_rate", 7 }, { "move2_wave", 1 }, { "move2_to_filter", 30 },
+            { "squash_on", 1 }, { "squash_amt", 65 }, { "mangle", 40 } },
+            { 0, 30, 70, 100, 100, 70, 30, 0, 0, 30, 70, 100, 100, 70, 30, 0 }) });
+        v.push_back ({ "Hiss Rip", "TEAROUT", "NOISE + HIGH-PASS", {
+            { "mid_on", 1 }, { "mid_level", 80 }, { "mid_ratio", 2 }, { "mid_fm", 35 }, { "mid_fb", 30 },
+            { "noise_level", 50 }, { "noise_color", 70 },
+            { "osc_wave", 2 }, { "osc_shape", 35 }, { "amp_mode", 1 }, { "drop_amt", 3 }, { "sub_level", 50 },
+            { "grit_on", 1 }, { "grit_clean", 120 },
+            { "grit1_type", 4 }, { "grit1_drive", 45 }, { "grit2_type", 7 }, { "grit2_drive", 50 }, { "grit3_type", 0 },
+            { "filt_on", 1 }, { "filt_type", 2 }, { "filt_cutoff", 300 }, { "filt_reso", 45 }, { "filt_drive", 50 }, { "filt_key", 40 },
+            { "move_on", 1 }, { "move_rate", 3 }, { "move_to_vowel", 0 }, { "move_to_grit", 30 },
+            { "move2_rate", 3 }, { "move2_wave", 2 }, { "move2_to_filter", 30 },
+            { "squash_on", 1 }, { "squash_amt", 70 }, { "squash_up", 50 }, { "mangle", 40 } } });
+        v.push_back ({ "Notch Yoi", "TEAROUT", "NOTCH SWEEP", withPoints ({
+            { "mid_on", 1 }, { "mid_level", 80 }, { "mid_ratio", 0 }, { "mid_fm", 30 }, { "mid_fb", 20 }, { "post_drive", 20 },
+            { "uni_voices", 3 }, { "uni_detune", 25 }, { "uni_spread", 50 },
+            { "osc_wave", 3 }, { "osc_shape", 40 }, { "amp_mode", 1 }, { "drop_amt", 0 }, { "sub_level", 65 },
+            { "grit_on", 1 }, { "grit1_type", 3 }, { "grit1_drive", 45 }, { "grit2_type", 1 }, { "grit2_drive", 30 }, { "grit3_type", 0 },
+            { "filt_on", 1 }, { "filt_type", 3 }, { "filt_cutoff", 300 }, { "filt_reso", 8 }, { "filt_drive", 20 }, { "filt_key", 50 },
+            { "move_on", 1 }, { "move_rate", 1 }, { "move_shape", 1 }, { "move_retrig", 1 },
+            { "move_to_vowel", 0 }, { "move_to_grit", 20 }, { "move_to_filter", 48 },
+            { "move2_rate", 4 }, { "move2_wave", 5 }, { "move2_to_growl", 25 },
+            { "squash_on", 1 }, { "squash_amt", 65 }, { "mangle", 40 } },
+            { 0, 40, 70, 90, 100, 95, 85, 75, 65, 55, 45, 35, 25, 15, 8, 0 }) });
         return v;
     }();
     return list;

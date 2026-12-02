@@ -7,6 +7,7 @@ using namespace toxn;
 static juce::String formatValue (const ParamDef& d, float v)
 {
     if ((d.id == "grit_clean" || d.id == "mono_below") && v < 0.5f) return "Off";
+    if (d.id == "uni_voices") return v < 1.5f ? juce::String ("Off") : juce::String (juce::roundToInt (v)) + " voices";
     if (d.unit == "%")  return juce::String (juce::roundToInt (v)) + "%";
     if (d.unit == "dB") return (v > 0.05f ? "+" : "") + juce::String (v, 1) + " dB";
     if (d.unit == "Hz") return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz";
@@ -123,6 +124,7 @@ EngineParams ToxnAudioProcessor::readParams() const
 
     e.moveOn = b ("move_on"); e.moveRate = i ("move_rate"); e.moveShape = i ("move_shape"); e.moveEachNote = i ("move_retrig") == 1;
     for (int k = 0; k < kMovePoints; ++k) e.points[(size_t) k] = v (pointId (k)) * 0.01f;
+    e.move2Rate = i ("move2_rate"); e.move2Wave = i ("move2_wave");
     e.envAttackMs = v ("menv_attack"); e.envDecayMs = v ("menv_decay");
     for (int s = 0; s < kModSources; ++s)
         for (int d = 0; d < kModDests; ++d)
@@ -141,6 +143,8 @@ EngineParams ToxnAudioProcessor::readParams() const
     e.growl = v ("growl") * 0.01f;
     e.midOn = b ("mid_on"); e.midLevel = v ("mid_level") * 0.01f; e.midRatio = i ("mid_ratio"); e.midFm = v ("mid_fm") * 0.01f; e.midFb = v ("mid_fb") * 0.01f;
     e.postDrive = v ("post_drive") * 0.01f;
+    e.uniVoices = i ("uni_voices"); e.uniDetune = v ("uni_detune") * 0.01f; e.uniSpread = v ("uni_spread") * 0.01f;
+    e.noiseLevel = v ("noise_level") * 0.01f; e.noiseColor = v ("noise_color") * 0.01f;
     e.mangle = v ("mangle") * 0.01f; e.monoBelow = v ("mono_below"); e.width = v ("width") * 0.01f;
     e.clip = i ("clip"); e.outDb = v ("out_gain");
     return e;

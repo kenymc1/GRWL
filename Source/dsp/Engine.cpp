@@ -16,6 +16,59 @@ inline float softClip (float x) noexcept
     if (a < 0.7f) return x;
     return (x < 0.0f ? -1.0f : 1.0f) * (0.7f + 0.29f * std::tanh ((a - 0.7f) / 0.29f));
 }
+/** One sample of the 808 oscillator, advancing its phases. Shared by the main voice and the UNISON copies. */
+inline float oscWave (int wave, double& ph, double& ph2, double& mph, double dt, float sh, float dropEnv) noexcept
+{
+    float osc = 0.0f;
+    switch (wave)
+    {
+        case 1: // triangle
+        {
+            const float tri = 1.0f - 4.0f * std::abs ((float) ph - 0.5f);
+            const float g = 1.0f + sh * 5.0f;
+            osc = std::tanh (tri * g) / std::tanh (g);
+            break;
+        }
+        case 2: // square with pulse width
+        {
+            const double pw = 0.5 - sh * 0.42;
+            float y = ph < pw ? 1.0f : -1.0f;
+            const double ddt = std::clamp (dt, 1.0e-6, 0.45);
+            y += BlepSaw::blep (ph, ddt);
+            double t2 = ph + (1.0 - pw); if (t2 >= 1.0) t2 -= 1.0;
+            y -= BlepSaw::blep (t2, ddt);
+            osc = y * 0.7f;
+            break;
+        }
+        case 3: // saw, with a detuned second saw
+        {
+            const double ddt = std::clamp (dt, 1.0e-6, 0.45);
+            const float s1 = (float) (2.0 * ph - 1.0) - BlepSaw::blep (ph, ddt);
+            const double dt2 = ddt * std::pow (2.0, (0.04 + sh * 0.3) / 12.0);
+            const float s2 = (float) (2.0 * ph2 - 1.0) - BlepSaw::blep (ph2, dt2);
+            ph2 += dt2; if (ph2 >= 1.0) ph2 -= 1.0;
+            osc = (s1 + sh * s2) / (1.0f + sh) * 0.75f;
+            break;
+        }
+        case 4: // FM: the depth falls with the pitch drop
+        {
+            const float index = sh * 7.0f * (0.25f + 0.75f * dropEnv) + 0.3f;
+            const float m = std::sin (kTwoPi * (float) mph);
+            mph += dt; if (mph >= 1.0) mph -= 1.0;
+            osc = std::sin (kTwoPi * (float) ph + index * m);
+            break;
+        }
+        default: // sine
+        {
+            const float s = std::sin (kTwoPi * (float) ph);
+            if (sh > 0.001f) { const float g = 1.0f + sh * 5.0f; osc = std::tanh (s * g) / std::tanh (g); }
+            else osc = s;
+            break;
+        }
+    }
+    ph += dt; if (ph >= 1.0) ph -= 1.0;
+    return osc;
+}
 } // namespace
 
 void Engine::prepare (double sampleRate, int maxBlockSize)
@@ -30,7 +83,9 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     talk.prepare (sr);
     vowelSm.prepare (sr, 25.0f); sizeSm.prepare (sr, 25.0f); talkMixSm.prepare (sr, 20.0f); combSm.prepare (sr, 20.0f);
     squash.prepare (sr);
-    moveSm.prepare (sr, 1.5f);
+    moveSm.prepare (sr, 1.5f); move2Sm.prepare (sr, 1.5f);
+    uniSplit.prepare (sr); sideSplit.prepare (sr); sideSplit2.prepare (sr);
+    noiseHp.setCutoff (sr, 100.0); noiseLpHz = -1.0f;
     cutSm.prepare (sr, 15.0f);
     monoSplit.prepare (sr);
     widthDelay.prepare ((int) (sr * 0.03));
@@ -38,7 +93,7 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     dcBlock.setCutoff (sr, 8.0);
     dry.assign (kChunk, 0.0f); low.assign (kChunk, 0.0f); high.assign (kChunk, 0.0f); mv.assign (kChunk, 0.0f);
     upBuf.assign (kChunk, 0.0f);   // the 808's pitch per sample, for the comb and the filter's key follow
-    for (auto* b : { &modFilt, &modGrit, &modVowel, &modComb, &growlArr, &midDry }) b->assign (kChunk, 0.0f);
+    for (auto* b : { &modFilt, &modGrit, &modVowel, &modComb, &growlArr, &midDry, &uniDry, &sideDry, &noiseDry }) b->assign (kChunk, 0.0f);
     reset();
 }
 
@@ -57,6 +112,8 @@ void Engine::reset()
     filtWasOn = false;
     menvT = 1.0e9; menvVel = 0.0f;
     monoSplit.reset(); widthDelay.reset(); dcBlock.reset();
+    uniSplit.reset(); sideSplit.reset(); sideSplit2.reset(); noiseHp.reset(); noiseLp.reset();
+    move2Cycle = -1; move2Hold = 0.0f;
     internalPpq = 0.0;
     firstBlock = true;
     gritWasOn = talkWasOn = false;
@@ -93,7 +150,16 @@ void Engine::startVoice (Voice& v, int note, float vel, bool legato, const Engin
     v.t = 0.0;
     v.stage = 0;
     v.attackFrom = wasSounding ? v.env : 0.0f;
-    if (! wasSounding || v.env < 0.05f) { v.phase = v.phase2 = v.subPhase = v.modPhase = 0.0; v.env = 0.0f; v.attackFrom = 0.0f; }
+    if (! wasSounding || v.env < 0.05f)
+    {
+        v.phase = v.phase2 = v.subPhase = v.modPhase = 0.0; v.env = 0.0f; v.attackFrom = 0.0f;
+        for (int k = 0; k < Voice::kMaxUni; ++k)   // UNISON copies start at scattered phases, so they never flam
+        {
+            v.uPh[k] = v.uMidC[k] = 0.5 + 0.5 * uniRng.nextBipolar();
+            v.uPh2[k] = v.uMph[k] = v.uMidM[k] = 0.5 + 0.5 * uniRng.nextBipolar();
+            v.uMidPrev[k] = 0.0f;
+        }
+    }
     v.printPos = 0.0;
     v.clickPhase = 0.0;
     v.age = ++ageCounter;
@@ -204,54 +270,7 @@ float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float 
     }
     else
     {
-        float osc = 0.0f;
-        switch (p.wave)
-        {
-            case 1: // triangle
-            {
-                const float tri = 1.0f - 4.0f * std::abs ((float) v.phase - 0.5f);
-                const float g = 1.0f + sh * 5.0f;
-                osc = std::tanh (tri * g) / std::tanh (g);
-                break;
-            }
-            case 2: // square with pulse width
-            {
-                const double pw = 0.5 - sh * 0.42;
-                float y = v.phase < pw ? 1.0f : -1.0f;
-                const double ddt = std::clamp (dt, 1.0e-6, 0.45);
-                y += BlepSaw::blep (v.phase, ddt);
-                double t2 = v.phase + (1.0 - pw); if (t2 >= 1.0) t2 -= 1.0;
-                y -= BlepSaw::blep (t2, ddt);
-                osc = y * 0.7f;
-                break;
-            }
-            case 3: // saw, with a detuned second saw
-            {
-                const double ddt = std::clamp (dt, 1.0e-6, 0.45);
-                const float s1 = (float) (2.0 * v.phase - 1.0) - BlepSaw::blep (v.phase, ddt);
-                const double dt2 = ddt * std::pow (2.0, (0.04 + sh * 0.3) / 12.0);
-                const float s2 = (float) (2.0 * v.phase2 - 1.0) - BlepSaw::blep (v.phase2, dt2);
-                v.phase2 += dt2; if (v.phase2 >= 1.0) v.phase2 -= 1.0;
-                osc = (s1 + sh * s2) / (1.0f + sh) * 0.75f;
-                break;
-            }
-            case 4: // FM: the depth falls with the pitch drop
-            {
-                const float index = sh * 7.0f * (0.25f + 0.75f * dropEnv) + 0.3f;
-                const float m = std::sin (kTwoPi * (float) v.modPhase);
-                v.modPhase += dt; if (v.modPhase >= 1.0) v.modPhase -= 1.0;
-                osc = std::sin (kTwoPi * (float) v.phase + index * m);
-                break;
-            }
-            default: // sine
-            {
-                const float s = std::sin (kTwoPi * (float) v.phase);
-                if (sh > 0.001f) { const float g = 1.0f + sh * 5.0f; osc = std::tanh (s * g) / std::tanh (g); }
-                else osc = s;
-                break;
-            }
-        }
-        v.phase += dt; if (v.phase >= 1.0) v.phase -= 1.0;
+        float osc = oscWave (p.wave, v.phase, v.phase2, v.modPhase, dt, sh, dropEnv);
 
         float sub = 0.0f;
         if (p.sub > 0.001f)
@@ -283,6 +302,42 @@ float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float 
             v.midM += dt * r; if (v.midM >= 1.0) v.midM -= 1.0;
             v.midC += dt; if (v.midC >= 1.0) v.midC -= 1.0;
             v.midOut = c * p.midLevel * v.env * (0.45f + 0.55f * v.vel);
+        }
+
+        // UNISON and NOISE (on the LAYER's power): extra detuned copies of the osc and the layer, spread left and right
+        v.uniMid = v.uniSide = v.noiseOut = 0.0f;
+        if (thickOn)
+        {
+            const float velK = 0.45f + 0.55f * v.vel;
+            if (uniCount > 1)
+            {
+                const int nx = uniCount - 1, half = (nx + 1) / 2;
+                const float w = 0.75f / std::sqrt ((float) nx);
+                const bool layerToo = p.midLevel > 0.001f;
+                static const double ratios[] = { 1.0, 2.0, 1.5, 0.5 };
+                const double r = ratios[std::clamp (p.midRatio, 0, 3)];
+                float sum = 0.0f, side = 0.0f;
+                for (int k = 0; k < nx; ++k)
+                {
+                    const int kk = k + 1;
+                    const float sign = (kk & 1) ? 1.0f : -1.0f;
+                    const float off = sign * (float) ((kk + 1) / 2) / (float) half;
+                    const double dtk = dt * std::exp2 ((double) (off * uniDetuneNow) * 0.6 / 12.0);   // up to +/-60 cents
+                    float o = oscWave (p.wave, v.uPh[k], v.uPh2[k], v.uMph[k], dtk, sh, dropEnv) * 0.8f;
+                    if (layerToo)
+                    {
+                        const float m = std::sin (kTwoPi * (float) v.uMidM[k] + midFb * 1.1f * v.uMidPrev[k]);
+                        v.uMidPrev[k] = m;
+                        o += std::sin (kTwoPi * (float) v.uMidC[k] + midIndex * m) * p.midLevel;
+                        v.uMidM[k] += dtk * r; if (v.uMidM[k] >= 1.0) v.uMidM[k] -= 1.0;
+                        v.uMidC[k] += dtk; if (v.uMidC[k] >= 1.0) v.uMidC[k] -= 1.0;
+                    }
+                    sum += o; side += sign * o;
+                }
+                v.uniMid = sum * w * v.env * velK;
+                v.uniSide = side * w * v.env * velK;
+            }
+            if (noiseNow > 0.0005f) v.noiseOut = noiseRng.nextBipolar() * v.env * velK;
         }
     }
     v.t += 1.0 / sr;
@@ -337,6 +392,27 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
     if (talkActive && ! talkWasOn) { talk.reset(); clean.reset(); }
     gritWasOn = gritActive; talkWasOn = talkActive;
     const double rateQ = moveRateQuarters (p.moveRate);
+    const double rateQ2 = moveRateQuarters (p.move2Rate);
+
+    // UNISON and NOISE live on the LAYER's power, and are off while the PRINT plays
+    thickOn = p.midOn && m2 > 0.0f && ! (p.printOn && printNow != nullptr);
+    uniCount = thickOn ? std::clamp (p.uniVoices, 1, Voice::kMaxUni + 1) : 1;
+    uniDetuneNow = p.uniDetune; uniSpreadNow = p.uniSpread;
+    noiseNow = thickOn ? p.noiseLevel : 0.0f;
+    const bool useUni = uniCount > 1, useNoise = noiseNow > 0.0005f;
+    if (useUni)
+    {
+        uniSplit.setFreq (std::max (80.0f, std::max (p.cleanHz, p.monoBelow)));
+        sideSplit.setFreq (std::max (120.0f, p.monoBelow)); sideSplit2.setFreq (std::max (120.0f, p.monoBelow));
+    }
+    float noiseComp = 1.0f;
+    if (useNoise)
+    {
+        const float hz = std::min ((float) (sr * 0.45), 200.0f * std::exp2 (clamp01 (p.noiseColor) * 6.5f));
+        if (std::abs (hz - noiseLpHz) > 0.5f) { noiseLpHz = hz; noiseLp.setCutoff (sr, hz); }
+        noiseComp = clampf (std::sqrt (4000.0f / hz), 0.45f, 4.0f);   // dark noise loses level in the filter, bright hiss sounds louder
+    }
+    const float sideDrive = 1.0f + 3.0f * std::min (1.0f, m2 * 0.5f) * (gritActive ? 1.0f : 0.3f);
     const float sqAmt = p.squashOn ? clampf (p.squashAmt * std::min (m2, 1.6f), 0.0f, 1.0f) : 0.0f;
     const float bandGain[3] = { dbToGain (p.bandDb[0]), dbToGain (p.bandDb[1]), dbToGain (p.bandDb[2]) };
     squash.setTime (p.squashTime);
@@ -405,6 +481,29 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             const float m = moveSm.next();
             mv[(size_t) i] = m;
             if (i == 0 && start == 0) { movePhase = (float) ph; moveValue = m; }
+
+            // MOVE 2: a second synced wobble with a fixed wave, its own rate
+            const double q2 = (p.moveEachNote ? q - lastNoteQ : q) / rateQ2;
+            const double ph2 = wrap01 (q2);
+            float w2 = 0.0f;
+            switch (p.move2Wave)
+            {
+                case 1:  w2 = (float) (ph2 < 0.5 ? 2.0 * ph2 : 2.0 - 2.0 * ph2); break;   // triangle
+                case 2:  w2 = (float) (1.0 - ph2); break;                                 // saw down
+                case 3:  w2 = (float) ph2; break;                                         // saw up
+                case 4:  w2 = ph2 < 0.5 ? 1.0f : 0.0f; break;                             // square
+                case 5:                                                                     // random, held for each step
+                {
+                    const auto cyc = (long long) std::floor (q2);
+                    if (cyc != move2Cycle) { move2Cycle = cyc; move2Hold = 0.5f + 0.5f * move2Rng.nextBipolar(); }
+                    w2 = move2Hold;
+                    break;
+                }
+                default: w2 = 0.5f - 0.5f * std::cos (kTwoPi * (float) ph2); break;        // sine
+            }
+            move2Sm.setTarget (w2);
+            w2 = move2Sm.next();
+            if (i == 0 && start == 0) { move2Phase = (float) ph2; move2Value = w2; }
             bendSm += (bend - bendSm) * 0.002f;
 
             // ---- mod matrix: MOVE, MOD ENV and VELOCITY, scaled by MANGLE, all on MOVE's power
@@ -415,7 +514,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             float md[kModDests] {};
             if (anyMod)
             {
-                const float src[kModSources] = { m * modScale, envV * modScale, menvVel * modScale };
+                const float src[kModSources] = { m * modScale, envV * modScale, menvVel * modScale, w2 * modScale };
                 for (int s = 0; s < kModSources; ++s)
                     if (std::abs (src[s]) > 0.0f)
                         for (int d = 0; d < kDestChop; ++d) md[d] += p.mod[(size_t) s][(size_t) d] * src[s];
@@ -430,13 +529,14 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             // TEAROUT LAYER: FM index and feedback, opened by SHAPE in the matrix and by GROWL
             const float midIdx = 9.0f * clamp01 (p.midFm + md[kDestShape] + 0.55f * growl);
             const float midFbNow = clamp01 (p.midFb + 0.35f * growl);
-            float sum = 0.0f, midSum = 0.0f;
+            float sum = 0.0f, midSum = 0.0f, uniSum = 0.0f, sideSum = 0.0f, noiseSum = 0.0f;
             const Voice* newest = nullptr;
             for (auto& v : voices)
                 if (v.active)
                 {
                     sum += renderVoice (v, p, bendSm * (float) p.bendRange, moveSt, shapeNow, midIdx, midFbNow);
                     midSum += v.midOut;
+                    uniSum += v.uniMid; sideSum += v.uniSide; noiseSum += v.noiseOut;
                     if (v.active && (newest == nullptr || v.age > newest->age)) newest = &v;
                 }
             if (newest != nullptr) lastPitch = newest->noteNow + p.tuneSt + bendSm * (float) p.bendRange + moveSt
@@ -444,6 +544,9 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             pitchArr[i] = lastPitch;
             dry[(size_t) i] = sum;
             midDry[(size_t) i] = useLayer ? midSum * mixScale : 0.0f;
+            uniDry[(size_t) i] = useUni ? uniSum * mixScale : 0.0f;
+            sideDry[(size_t) i] = useUni ? sideSum * mixScale * uniSpreadNow : 0.0f;
+            noiseDry[(size_t) i] = useNoise ? noiseSum * mixScale : 0.0f;
             layerAcc = std::max (layerAcc, std::abs (midDry[(size_t) i]));
         }
 
@@ -458,6 +561,12 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
                 if (useClean) cleanMid.process (midDry[(size_t) i], ml, mh);   // the layer's own lows are dropped: the 808 is the sub
                 high[(size_t) i] += mh;
             }
+            if (useUni)
+            {
+                high[(size_t) i] += uniSplit.process (uniDry[(size_t) i]);   // its lows dropped: the 808 stays the mono sub
+            }
+            if (useNoise)   // NOISE goes in before GRIT, so the mangler chews on it
+                high[(size_t) i] += noiseLp.process (noiseHp.process (noiseDry[(size_t) i], 0), 0) * noiseNow * noiseComp * 0.7f;
         }
 
         // ---- GRIT, oversampled 2x
@@ -523,7 +632,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             os->processSamplesDown (block);
         }
 
-        // ---- FILTER: drive into a resonant low-pass or band-pass, with key follow and the matrix on the cutoff
+        // ---- FILTER: drive into a resonant low-pass, band-pass, high-pass or notch, with key follow and the matrix on the cutoff
         if (filtActive)
         {
             const float nyq = (float) (sr * 0.45);
@@ -535,7 +644,10 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
                 const float x = high[(size_t) i];
                 const float in = filtD > 0.001f ? std::tanh (x * filtG) / filtG * (1.0f + filtD) : x;
                 const auto o = filt.process (in, 0);
-                const float y = p.filtType == 1 ? o.bp * std::sqrt (filt.k) : o.lp;   // band-pass: the peak rises gently with resonance
+                const float y = p.filtType == 1 ? o.bp * std::sqrt (filt.k)   // band-pass: the peak rises gently with resonance
+                              : p.filtType == 2 ? o.hp
+                              : p.filtType == 3 ? o.lp + o.hp                    // notch
+                              : o.lp;
                 high[(size_t) i] = y;
                 filtAcc = std::max (filtAcc, std::abs (y - x));
                 if (i == len - 1) lastCut = hz;
@@ -605,7 +717,13 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             widthDelay.advance();
             widthLfo += 0.31 / sr; if (widthLfo >= 1.0) widthLfo -= 1.0;
             const float dly = (float) ((0.006 + 0.0018 * std::sin (6.2831853 * widthLfo)) * sr);
-            const float side = widthSm.next() * 0.7f * widthDelay.read (0, dly);
+            float side = widthSm.next() * 0.7f * widthDelay.read (0, dly);
+            if (useUni && uniSpreadNow > 0.0f)
+            {
+                // UNISON spread: the extras' left-right part, roughed up to match the middle, then cut below the mono line
+                // (after the drive, so nothing it stirs up lands in the lows)
+                side += sideSplit2.process (sideSplit.process (std::tanh (sideDry[(size_t) i] * sideDrive) / std::sqrt (sideDrive)));   // 48 dB/oct
+            }
             const float g = outSm.next();
             float l = (y + side) * g, r = (y - side) * g;
             if (p.clip == 1) { l = softClip (l); r = softClip (r); }

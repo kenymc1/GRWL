@@ -272,6 +272,39 @@ int main (int argc, char** argv)
             }
             CHECK (maxDiff < 1.0e-3f && checked > 60, "save and reload restores every parameter (max diff %g, %d checked, %zu bytes)", maxDiff, checked, state.getSize());
 
+            // a set saved before UNISON, NOISE and MOVE 2 existed: those open at their defaults (off), and the filter type it saved stays put
+            {
+                const char* added[] = { "Unison", "Detune", "Spread", "Noise", "Noise Color", "Move 2 Rate", "Move 2 Wave", "Move 2 > Filter" };
+                for (auto* nm : added) if (auto* q = find (*inst, nm)) q->setValueNotifyingHost (0.8f);
+                pump (100);
+                juce::MemoryBlock s0; inst->getStateInformation (s0);
+                auto ws = unwrap (s0);
+                int dropped = 0;
+                if (auto* xml = ws.plugin.get())
+                {
+                    juce::Array<juce::XmlElement*> drop;
+                    for (auto* e : xml->getChildIterator())
+                        if (e->hasTagName ("PARAM"))
+                        {
+                            const auto id = e->getStringAttribute ("id");
+                            if (id.startsWith ("uni_") || id.startsWith ("noise_") || id.startsWith ("move2")) drop.add (e);
+                            if (id == "filt_type") e->setAttribute ("value", 1.0);
+                        }
+                    for (auto* e : drop) { xml->removeChildElement (e, true); ++dropped; }
+                    auto s1 = rewrap (ws);
+                    inst->setStateInformation (s1.getData(), (int) s1.getSize());
+                    pump (100);
+                }
+                bool atDefault = true;
+                for (auto* nm : added)
+                    if (auto* q = find (*inst, nm)) atDefault = atDefault && std::abs (q->getValue() - q->getDefaultValue()) < 1.0e-4f;
+                    else atDefault = false;
+                auto* ft = find (*inst, "Filter Type");
+                CHECK (dropped >= 13 && atDefault, "an older set without the new controls opens with them off (%d dropped)", dropped);
+                CHECK (ft != nullptr && ft->getCurrentValueAsText() == "Band-pass", "an older set's filter type still loads as the same type (%s)",
+                       ft != nullptr ? ft->getCurrentValueAsText().toRawUTF8() : "?");
+            }
+
             // the look (color and analyzer) and a print are kept with the session
             for (auto* p : params) p->setValueNotifyingHost (p->getDefaultValue());
             pump (100);

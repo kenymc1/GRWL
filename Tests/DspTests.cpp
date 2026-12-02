@@ -101,6 +101,28 @@ static float maxDiff (const juce::AudioBuffer<float>& a, const juce::AudioBuffer
     return m;
 }
 
+/** RMS of the side (L - R) and of the middle below about 90 Hz: is the low end mono? */
+static void lowBand (const juce::AudioBuffer<float>& b, double sr, double from, double to, float& midLow, float& sideLow)
+{
+    LR4 a1, a2, c1, c2;   // a steep 48 dB/oct low-pass at 90 Hz, so the wide top end doesn't leak into the reading
+    for (auto* f : { &a1, &a2, &c1, &c2 }) f->set (Biquad::Type::lowpass, sr, 90.0);
+    double m = 0.0, s = 0.0; int n = 0;
+    for (int i = 0; i < std::min (b.getNumSamples(), (int) (to * sr)); ++i)
+    {
+        const float l = b.getSample (0, i), r = b.getSample (1, i);
+        const float ml = a2.process (a1.process (0.5f * (l + r))), sl = c2.process (c1.process (0.5f * (l - r)));
+        if (i >= (int) (from * sr)) { m += ml * ml; s += sl * sl; ++n; }
+    }
+    midLow = n > 0 ? (float) std::sqrt (m / n) : 0.0f; sideLow = n > 0 ? (float) std::sqrt (s / n) : 0.0f;
+}
+static float sideRms (const juce::AudioBuffer<float>& b, double sr, double from, double to)
+{
+    double s = 0.0; int n = 0;
+    for (int i = (int) (from * sr); i < std::min (b.getNumSamples(), (int) (to * sr)); ++i)
+    { const float d = 0.5f * (b.getSample (0, i) - b.getSample (1, i)); s += d * d; ++n; }
+    return n > 0 ? (float) std::sqrt (s / n) : 0.0f;
+}
+
 static EngineParams heavy()
 {
     auto p = defaults();
@@ -344,6 +366,88 @@ int main()
         auto b = render (p, { { 0.0, 0.6, 36 } }, 0.6);
         CHECK (allFinite (b) && peak (b, sr, 0, 0.6) <= 1.0f, "TALK DRIVE is finite and under 0 dB");
         CHECK (maxDiff (a, b) > 0.01f, "TALK DRIVE changes the sound");
+    }
+
+    std::printf ("FILTER types, MOVE 2, UNISON, NOISE\n");
+    {
+        // the new controls at their defaults leave the sound exactly as it was
+        auto p = heavy(); p.midOn = true; p.filtOn = true;
+        const std::vector<Note> riff { { 0.0, 0.5, 36 }, { 0.6, 0.6, 39 } };
+        auto a = render (p, riff, 1.3);
+        auto q = p; q.uniDetune = 0.9f; q.uniSpread = 1.0f; q.noiseColor = 0.9f; q.move2Rate = 5; q.move2Wave = 5;
+        auto b = render (q, riff, 1.3);
+        CHECK (maxDiff (a, b) == 0.0f, "with UNISON off, NOISE at 0 and MOVE 2 unrouted, nothing changes (diff %.2g)", maxDiff (a, b));
+    }
+    {
+        auto p = heavy(); p.midOn = true; p.width = 0.0f;
+        p.uniVoices = 5; p.uniDetune = 0.5f; p.uniSpread = 1.0f;
+        auto b = render (p, { { 0.0, 1.0, 36 } }, 1.0);
+        auto p1 = p; p1.uniVoices = 1;
+        auto a = render (p1, { { 0.0, 1.0, 36 } }, 1.0);
+        CHECK (allFinite (b) && peak (b, sr, 0, 1.0) <= 1.0f, "UNISON is finite and under 0 dB");
+        CHECK (sideRms (b, sr, 0.1, 0.9) > 0.02f && sideRms (a, sr, 0.1, 0.9) < 1.0e-6f,
+               "UNISON SPREAD makes it wide (side %.3f, off %.2g)", sideRms (b, sr, 0.1, 0.9), sideRms (a, sr, 0.1, 0.9));
+        float ml = 0.0f, sl = 0.0f;
+        lowBand (b, sr, 0.1, 0.9, ml, sl);
+        CHECK (sl < ml * 0.03f, "the low end stays mono with UNISON on (side lows %.4f vs middle lows %.4f)", sl, ml);
+        auto c = render (p, { { 0.0, 1.0, 36 } }, 1.0, sr, 97);
+        CHECK (maxDiff (b, c) < 1.0e-4f, "UNISON sounds the same at any block size (diff %.2g)", maxDiff (b, c));
+        auto off = p; off.midOn = false;
+        auto d = render (off, { { 0.0, 1.0, 36 } }, 1.0);
+        auto off1 = off; off1.uniVoices = 1;
+        CHECK (maxDiff (d, render (off1, { { 0.0, 1.0, 36 } }, 1.0)) == 0.0f, "UNISON sleeps while the LAYER is off");
+    }
+    {
+        auto p = defaults(); p.midOn = true; p.midLevel = 0.2f; p.gritOn = true; p.mangle = 0.5f;
+        p.noiseLevel = 0.6f; p.noiseColor = 0.1f;
+        auto dark = render (p, { { 0.0, 0.8, 36 } }, 0.8);
+        p.noiseColor = 0.95f;
+        auto bright = render (p, { { 0.0, 0.8, 36 } }, 0.8);
+        auto q = p; q.noiseLevel = 0.0f;
+        auto none = render (q, { { 0.0, 0.8, 36 } }, 0.8);
+        CHECK (allFinite (bright) && maxDiff (none, bright) > 0.01f, "NOISE adds to the sound");
+        const float bd = brightness (dark, sr, 0.05, 0.7), bb = brightness (bright, sr, 0.05, 0.7);
+        CHECK (bb > bd * 1.3f, "NOISE COLOR turns it from rumble to hiss (above 1 kHz: %.3f to %.3f)", bd, bb);
+        float ml = 0.0f, sl = 0.0f;
+        lowBand (bright, sr, 0.05, 0.7, ml, sl);
+        float ml0 = 0.0f, sl0 = 0.0f;
+        lowBand (none, sr, 0.05, 0.7, ml0, sl0);
+        CHECK (std::abs (ml - ml0) < ml0 * 0.1f, "NOISE leaves the sub alone (lows %.3f vs %.3f)", ml, ml0);
+    }
+    {
+        auto p = defaults(); p.wave = 3; p.holdNote = true; p.filtOn = true; p.filtHz = 900.0f; p.filtReso = 0.3f;
+        auto lp = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        p.filtType = 2; auto hp = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        p.filtType = 3; auto notch = render (p, { { 0.0, 0.6, 36 } }, 0.6);
+        const float bl = brightness (lp, sr, 0.1, 0.55), bh = brightness (hp, sr, 0.1, 0.55);
+        CHECK (allFinite (hp) && allFinite (notch), "HIGH-PASS and NOTCH are finite");
+        CHECK (bh > bl * 2.0f, "HIGH-PASS is brighter than LOW-PASS at the same cutoff (%.3f vs %.3f)", bh, bl);
+        CHECK (maxDiff (notch, lp) > 0.01f && maxDiff (notch, hp) > 0.01f, "NOTCH is its own sound");
+        float ml = 0.0f, sl = 0.0f, mlh = 0.0f, slh = 0.0f;
+        lowBand (lp, sr, 0.1, 0.55, ml, sl); lowBand (hp, sr, 0.1, 0.55, mlh, slh);
+        CHECK (mlh > ml * 0.8f, "HIGH-PASS thins the mangled part, not the clean sub (lows %.3f vs %.3f)", mlh, ml);
+    }
+    {
+        auto p = defaults(); p.wave = 3; p.holdNote = true; p.filtOn = true; p.filtHz = 600.0f; p.moveOn = true;
+        p.mod = {}; p.mangle = 0.5f;
+        auto still = render (p, { { 0.0, 2.0, 36 } }, 2.0);
+        p.mod[3][kDestFilter] = 24.0f; p.move2Rate = 4;
+        auto sine = render (p, { { 0.0, 2.0, 36 } }, 2.0);
+        p.move2Wave = 4; auto square = render (p, { { 0.0, 2.0, 36 } }, 2.0);
+        p.move2Wave = 5; auto rnd = render (p, { { 0.0, 2.0, 36 } }, 2.0);
+        CHECK (maxDiff (still, sine) > 0.02f, "MOVE 2 in the matrix moves the FILTER");
+        CHECK (maxDiff (sine, square) > 0.02f && allFinite (rnd), "MOVE 2's waves sound different, random is finite");
+        auto rnd2 = render (p, { { 0.0, 2.0, 36 } }, 2.0, sr, 128);
+        CHECK (maxDiff (rnd, rnd2) < 5.0e-3f, "MOVE 2 random is the same at any block size (diff %.2g)", maxDiff (rnd, rnd2));
+        p.moveOn = false; auto offB = render (p, { { 0.0, 2.0, 36 } }, 2.0);
+        CHECK (maxDiff (still, offB) == 0.0f, "MOVE 2 sleeps with MOVE's power off");
+    }
+    {
+        auto p = heavy(); p.midOn = true; p.filtOn = true; p.filtType = 3; p.squashOn = true; p.mangle = 1.0f; p.growl = 1.0f;
+        p.uniVoices = 7; p.uniDetune = 1.0f; p.uniSpread = 1.0f; p.noiseLevel = 1.0f; p.noiseColor = 1.0f;
+        p.mod[3][kDestGrowl] = 1.0f; p.move2Wave = 5; p.poly = true;
+        auto b = render (p, { { 0.0, 1.0, 36 }, { 0.0, 1.0, 43 }, { 0.2, 0.8, 48 } }, 1.2);
+        CHECK (allFinite (b) && peak (b, sr, 0, 1.2) <= 1.0f, "everything new at full, in POLY, stays finite and under 0 dB (peak %.2f)", peak (b, sr, 0, 1.2));
     }
 
     std::printf ("PRINT\n");

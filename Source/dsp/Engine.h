@@ -41,7 +41,7 @@ public:
     std::atomic<int> scopePos { 0 };
     std::atomic<int> hitCount { 0 }, hitPos { 0 };   // a new note (not a slide) started at this scope position
     std::atomic<float> outPeakCh[2] {};
-    std::atomic<float> moveValue { 0.0f }, movePhase { 0.0f };
+    std::atomic<float> moveValue { 0.0f }, movePhase { 0.0f }, move2Value { 0.0f }, move2Phase { 0.0f };
     std::atomic<float> layerLevel { 0.0f }, gritLevel { 0.0f }, filtLevel { 0.0f }, talkLevel { 0.0f }, squashGr[3] {};
     std::atomic<float> modEnvNow { 0.0f };      // the MOD ENV right now, 0..1
     std::atomic<float> velNow { 0.0f };         // velocity of the last hit, 0..1
@@ -75,6 +75,11 @@ private:
         double moveStartQ = 0.0;
         double midC = 0.0, midM = 0.0;               // TEAROUT LAYER phases
         float midPrev = 0.0f, midPrev2 = 0.0f, midOut = 0.0f;
+        // UNISON: up to 6 extra detuned copies of the 808 osc and the layer
+        static constexpr int kMaxUni = 6;
+        double uPh[kMaxUni] {}, uPh2[kMaxUni] {}, uMph[kMaxUni] {}, uMidC[kMaxUni] {}, uMidM[kMaxUni] {};
+        float uMidPrev[kMaxUni] {};
+        float uniMid = 0.0f, uniSide = 0.0f, noiseOut = 0.0f;   // this sample's extras, their stereo part, and the NOISE
     };
 
     void noteOn (int note, float vel, const EngineParams& p, double ppqNow);
@@ -91,6 +96,10 @@ private:
     float tlDecay = 0.999f, tlRelease = 0.99f, tlGlide = 0.0f;   // per-block envelope and glide coefficients
     float bend = 0.0f, bendSm = 0.0f;
     FastRandom rng;
+    FastRandom uniRng { 0x9e3779b9u }, noiseRng { 0x2545f491u }, move2Rng { 0x6a09e667u };
+    float uniDetuneNow = 0.0f, uniSpreadNow = 0.0f, noiseNow = 0.0f;   // per block
+    int uniCount = 1;
+    bool thickOn = false;
 
     Splitter clean, cleanMid;         // the 808 and the TEAROUT LAYER, each split at CLEAN LOW END
     std::unique_ptr<juce::dsp::Oversampling<float>> os;
@@ -108,7 +117,10 @@ private:
     Talk growlTalk;                   // GROWL: its own mouth, opening U > O > A
 
     Squash squash;
-    Smoother moveSm;
+    Smoother moveSm, move2Sm;
+    long long move2Cycle = -1; float move2Hold = 0.0f;   // MOVE 2 random: one new value per cycle
+    HighPass4 uniSplit, sideSplit, sideSplit2;   // UNISON: the extras' lows go, so the low end stays the clean mono 808
+    OnePoleHP noiseHp; OnePoleLP noiseLp; float noiseLpHz = -1.0f;
     double internalPpq = 0.0, lastNoteQ = 0.0;
     double menvT = 1.0e9;             // seconds since the last hit, for the MOD ENV
     float menvVel = 0.0f;             // velocity of the last hit
@@ -124,7 +136,7 @@ private:
     std::shared_ptr<const PrintData> pendingPrint, printNow;
 
     // block buffers
-    std::vector<float> dry, low, high, mv, upBuf, midDry;
+    std::vector<float> dry, low, high, mv, upBuf, midDry, uniDry, sideDry, noiseDry;
     std::vector<float> modFilt, modGrit, modVowel, modComb, growlArr;
 
     // offline render tap

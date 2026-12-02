@@ -25,6 +25,17 @@ struct Splitter
     inline void process (float x, float& low, float& high) noexcept { low = lp.process (x); high = x - low; }
 };
 
+/** A true 24 dB/oct high-pass (LR4). Unlike the Splitter's high side, nothing below the corner leaks through. */
+struct HighPass4
+{
+    LR4 hp;
+    double sr = 44100.0; float hz = -1.0f;
+    void prepare (double s) { sr = s; hz = -1.0f; hp.reset(); }
+    void setFreq (float f) { if (std::abs (f - hz) > 0.01f) { hz = f; hp.set (Biquad::Type::highpass, sr, std::max (10.0f, f)); } }
+    void reset() { hp.reset(); }
+    inline float process (float x) noexcept { return hp.process (x); }
+};
+
 //==============================================================================
 /** One GRIT stage. Runs at the oversampled rate. */
 struct GritStage

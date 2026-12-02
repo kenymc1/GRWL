@@ -98,9 +98,9 @@ juce::String ChainTiles::getTooltip()
 {
     static const char* tips[] = {
         "808: the bass itself. Click to open its tone, length and pitch-drop controls.",
-        "LAYER: an FM growl that plays with the 808 and only feeds the mangler, so the sub stays clean. Click to open it, use the power button to switch it on or off.",
+        "LAYER: an FM growl that plays with the 808 and only feeds the mangler, so the sub stays clean. UNISON and NOISE live here too. Click to open it, use the power button to switch it on or off.",
         "GRIT: three distortions in a row, side by side, or one per band. Click to open it, use the power button to switch it on or off.",
-        "FILTER: a resonant drive filter, low-pass or band-pass. Click to open it, sweep it from the MOVE matrix.",
+        "FILTER: a resonant drive filter: low-pass, band-pass, high-pass or notch. Click to open it, sweep it from the MOVE matrix.",
         "TALK: formant and comb filters that make the bass speak. Click to open it.",
         "MOVE: a wobble you draw, in time with your track. Click to open it, draw the shape in the lane at the bottom.",
         "SQUASH: heavy three-band compression. Click to open it.",
@@ -123,7 +123,11 @@ juce::String ChainTiles::subtitle (int m) const
         case kLayer:
         {
             static const char* r[] = { "1:1", "2:1", "3:2", "1:2" };
-            return juce::String ("FM ") + r[juce::jlimit (0, 3, (int) proc.getPlain ("mid_ratio"))] + " growl";
+            juce::String s = juce::String ("FM ") + r[juce::jlimit (0, 3, (int) proc.getPlain ("mid_ratio"))] + " growl";
+            const int uni = (int) proc.getPlain ("uni_voices");
+            if (uni > 1) s << " x" << uni;
+            if (proc.getPlain ("noise_level") > 0.5f) s << " + noise";
+            return s;
         }
         case kGrit:
         {
@@ -141,7 +145,8 @@ juce::String ChainTiles::subtitle (int m) const
         case kFilter:
         {
             const float hz = proc.getPlain ("filt_cutoff");
-            return juce::String (proc.getPlain ("filt_type") > 0.5f ? "Band-pass " : "Low-pass ")
+            static const char* ft[] = { "Low-pass ", "Band-pass ", "High-pass ", "Notch " };
+            return juce::String (ft[juce::jlimit (0, 3, (int) proc.getPlain ("filt_type"))])
                    + (hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz");
         }
         case kTalk:
@@ -442,7 +447,9 @@ public:
         : ModuleEditor (p, kLayer), ratio (p.apvts, "mid_ratio", { "1:1", "2:1", "3:2", "1:2" }),
           level (p.apvts, "mid_level", "LEVEL"), fm (p.apvts, "mid_fm", "FM"), moveFm (p.apvts, modId (0, kDestShape), "MOVE > FM"),
           clean (p.apvts, "grit_clean", "LOW END"), fb (p.apvts, "mid_fb", "FEEDBACK"),
-          envFm (p.apvts, modId (1, kDestShape), "ENV > FM"), velFm (p.apvts, modId (2, kDestShape), "VEL > FM")
+          envFm (p.apvts, modId (1, kDestShape), "ENV > FM"),
+          noise (p.apvts, "noise_level", "NOISE"), color (p.apvts, "noise_color", "COLOR"),
+          detune (p.apvts, "uni_detune", "DETUNE"), voices (p.apvts, "uni_voices", "UNISON"), spread (p.apvts, "uni_spread", "SPREAD")
     {
         blurb = "An FM growl that plays with the 808. Only the mangler hears it, so your sub stays clean.";
         ratio.setFontSize (7.5f); ratio.gap = 3;
@@ -452,11 +459,15 @@ public:
         put (ratio, cardX (0) + 8.0f, 348.0f, cardW() - 16.0f, 18.0f);
         putKnob (level, cardX (0) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (fm, cardX (1) + 44.0f, 371.0f, 23.0f, 70.0f);
-        putKnob (moveFm, cardX (2) + 44.0f, 371.0f, 23.0f, 70.0f);
+        putKnob (detune, cardX (2) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (clean, smallX (0, 0), 457.0f, 10.0f, 50.0f);
+        putKnob (noise, smallX (0, 1), 457.0f, 10.0f, 50.0f);
+        putKnob (color, smallX (0, 2), 457.0f, 10.0f, 50.0f);
         putKnob (fb, smallX (1, 0), 457.0f, 10.0f, 50.0f);
-        putKnob (envFm, smallX (2, 0), 457.0f, 10.0f, 50.0f);
-        putKnob (velFm, smallX (2, 1), 457.0f, 10.0f, 50.0f);
+        putKnob (moveFm, smallX (1, 1), 457.0f, 10.0f, 50.0f);
+        putKnob (envFm, smallX (1, 2), 457.0f, 10.0f, 50.0f);
+        putKnob (voices, smallX (2, 0), 457.0f, 10.0f, 50.0f);
+        putKnob (spread, smallX (2, 1), 457.0f, 10.0f, 50.0f);
     }
 private:
     void paintBody (juce::Graphics& g) override
@@ -465,9 +476,29 @@ private:
         const bool on = moduleOn();
         card (g, cardRect (0), "1", "SOURCE", on);
         card (g, cardRect (1), "2", "FM", on);
-        card (g, cardRect (2), "3", "MOVE IT", on);
-        para (g, "MOVE wobbles the FM (and the 808's shape). GROWL pushes it too.", cardX (1) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
-        para (g, "Set where MOVE, ENV and VELOCITY take the growl.", cardX (2) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        card (g, cardRect (2), "3", "UNISON", on);
+        para (g, "FEEDBACK buzzes it. MOVE, ENV and GROWL push the FM.", cardX (1) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        para (g, "Stacks detuned copies, wide. The low end stays mono.", cardX (2) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        // the unison stack: each copy's detune across, the outer ones lean left and right with SPREAD
+        {
+            const auto r = graphBox (2); graphFrame (g, r);
+            const int n = (int) proc.getPlain ("uni_voices");
+            const float det = proc.getPlain ("uni_detune") / 100.0f, spr = proc.getPlain ("uni_spread") / 100.0f;
+            const int nx = n - 1, half = std::max (1, (nx + 1) / 2);
+            const auto c = on ? t.hi : col::muted;
+            g.setColour (c);
+            g.fillRect (r.getCentreX() - 0.75f, r.getY() + 4.0f, 1.5f, r.getHeight() - 8.0f);
+            for (int kk = 1; kk <= nx; ++kk)
+            {
+                const float sign = (kk & 1) ? 1.0f : -1.0f;
+                const float off = sign * (float) ((kk + 1) / 2) / (float) half;
+                const float x = r.getCentreX() + off * det * (r.getWidth() * 0.5f - 6.0f);
+                const float h = (r.getHeight() - 8.0f) * (0.55f + 0.25f * (1.0f - std::abs (off)));
+                g.setColour ((on ? t.acc : col::muted).withAlpha (0.45f + 0.5f * spr));
+                g.fillRect (x - 0.75f, r.getBottom() - 4.0f - h, 1.5f, h);
+            }
+            if (n <= 1) text (g, r.getCentreX(), r.getCentreY() + 6.0f, "OFF", col::muted, 6.5f, W::bold, 0, 0.6f);
+        }
         const float fmNow = juce::jlimit (0.0f, 1.0f, proc.getPlain ("mid_fm") / 100.0f + 0.55f * proc.getEngine().growlNow.load());
         const auto cyc = layerCycle ((int) proc.getPlain ("mid_ratio"), fmNow, proc.getPlain ("mid_fb") / 100.0f);
         // one cycle of the layer
@@ -503,8 +534,8 @@ private:
         }
     }
     ChoiceChips ratio;
-    BigKnob level, fm, moveFm;
-    SmallKnob clean, fb, envFm, velFm;
+    BigKnob level, fm, detune;
+    SmallKnob clean, noise, color, fb, moveFm, envFm, voices, spread;
 };
 
 //============================================================================== GRIT
@@ -590,7 +621,7 @@ class FilterEditor final : public ModuleEditor
 {
 public:
     explicit FilterEditor (ToxnAudioProcessor& p)
-        : ModuleEditor (p, kFilter), type (p.apvts, "filt_type", { "LOW-PASS", "BAND-PASS" }, true),
+        : ModuleEditor (p, kFilter), type (p.apvts, "filt_type", { "LOW-PASS", "BAND-PASS", "HIGH-PASS", "NOTCH" }, true),
           cutoff (p.apvts, "filt_cutoff", "CUTOFF"), reso (p.apvts, "filt_reso", "RESO"), key (p.apvts, "filt_key", "KEY FOLLOW"),
           drive (p.apvts, "filt_drive", "DRIVE"), clean (p.apvts, "grit_clean", "LOW END")
     {
@@ -600,7 +631,7 @@ public:
     }
     void resized() override
     {
-        put (type, 30.0f, 406.0f, 110.0f, 48.0f);
+        put (type, 30.0f, 398.0f, 110.0f, 74.0f);
         putKnob (cutoff, cardX (0) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (reso, cardX (1) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (key, cardX (2) + 44.0f, 371.0f, 23.0f, 70.0f);
@@ -614,22 +645,25 @@ public:
     }
 private:
     /** The filter's response in dB at f, as the engine runs it. */
-    static float responseDb (float f, float fc, float q, bool bp)
+    static float responseDb (float f, float fc, float q, int type)
     {
         const float w = f / fc;
         const float den = std::sqrt ((1.0f - w * w) * (1.0f - w * w) + (w / q) * (w / q));
-        const float mag = bp ? (w / q) / den * std::sqrt (q) : 1.0f / den;
+        const float mag = type == 1 ? (w / q) / den * std::sqrt (q)
+                        : type == 2 ? w * w / den
+                        : type == 3 ? std::abs (1.0f - w * w) / den
+                        : 1.0f / den;
         return juce::Decibels::gainToDecibels (mag, -60.0f);
     }
     void paintBody (juce::Graphics& g) override
     {
         const auto& t = themeOf (*this);
         const bool on = moduleOn();
-        const bool bp = proc.getPlain ("filt_type") > 0.5f;
+        const int ftype = juce::jlimit (0, 3, (int) proc.getPlain ("filt_type"));
         const float r01 = proc.getPlain ("filt_reso") / 100.0f;
         const float q = 0.5f + r01 * r01 * 11.5f;
-        text (g, 30.0f, 394.0f, "TYPE", col::muted, 7.5f, W::bold, -1, 0.8f);
-        para (g, "LOW-PASS darkens. BAND-PASS keeps a narrow band, so it talks.", 30.0f, 462.0f, 112.0f, 7.3f, col::label);
+        text (g, 30.0f, 386.0f, "TYPE", col::muted, 7.5f, W::bold, -1, 0.8f);
+        para (g, "LOW-PASS darkens. BAND-PASS talks. HIGH-PASS thins. NOTCH carves a hole.", 30.0f, 478.0f, 112.0f, 7.3f, col::label);
         card (g, cardRect (0), "1", "CUTOFF", on);
         card (g, cardRect (1), "2", "RESONANCE", on);
         card (g, cardRect (2), "3", "KEY + MOD", on);
@@ -643,7 +677,7 @@ private:
                 for (int i = 0; i <= 60; ++i)
                 {
                     const float f = 30.0f * std::pow (600.0f, (float) i / 60.0f);
-                    const float db = juce::jlimit (-36.0f, 18.0f, responseDb (f, fc, q, bp));
+                    const float db = juce::jlimit (-36.0f, 18.0f, responseDb (f, fc, q, ftype));
                     const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 60.0f;
                     const float y = r.getY() + 4.0f + (r.getHeight() - 8.0f) * (18.0f - db) / 54.0f;
                     if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
@@ -854,7 +888,8 @@ public:
     explicit MoveEditor (ToxnAudioProcessor& p)
         : ModuleEditor (p, kMove), start (p.apvts, "move_retrig", { "SONG", "EACH NOTE" }, true),
           lines (p.apvts, "move_shape", { "SMOOTH", "LINE", "STEP" }), rate (p.apvts, "move_rate"),
-          atk (p.apvts, "menv_attack", "ENV ATK"), dec (p.apvts, "menv_decay", "ENV DEC")
+          atk (p.apvts, "menv_attack", "ENV ATK"), dec (p.apvts, "menv_decay", "ENV DEC"),
+          rate2 (p.apvts, "move2_rate"), wave2 (p.apvts, "move2_wave")
     {
         blurb = "Draw a wobble in the lane below, then route it in the matrix.";
         start.gap = 4; start.setFontSize (8.0f);
@@ -886,15 +921,18 @@ public:
         for (int s = 0; s < kModSources; ++s)
             for (int d = 0; d < kModDests; ++d)
                 if (auto& c = cells[(size_t) s][(size_t) d])
-                    put (*c, cellX (d), rowY (s), cellW() - 3.0f, 21.0f);
-        putKnob (atk, 396.0f, 438.0f, 9.0f, 44.0f);
-        putKnob (dec, 440.0f, 438.0f, 9.0f, 44.0f);
+                    put (*c, cellX (d), rowY (s), cellW() - 3.0f, cellH);
+        putKnob (atk, 396.0f, 450.0f, 9.0f, 44.0f);
+        putKnob (dec, 440.0f, 450.0f, 9.0f, 44.0f);
+        put (rate2, 164.0f, 452.0f, 86.0f, 18.0f);
+        put (wave2, 254.0f, 452.0f, 86.0f, 18.0f);
     }
     void update() override
     {
         auto& e = proc.getEngine();
         const bool on = moduleOn();
-        const float now[kModSources] = { on ? e.moveValue.load() : 0.0f, on ? e.modEnvNow.load() : 0.0f, on ? e.velNow.load() : 0.0f };
+        const float now[kModSources] = { on ? e.moveValue.load() : 0.0f, on ? e.modEnvNow.load() : 0.0f, on ? e.velNow.load() : 0.0f,
+                                         on ? e.move2Value.load() : 0.0f };
         bool changed = false;
         for (int s = 0; s < kModSources; ++s)
             if (std::abs (now[s] - srcNow[(size_t) s]) > 0.01f) { srcNow[(size_t) s] = now[s]; changed = true; }
@@ -904,7 +942,8 @@ private:
     static constexpr float matX = 362.0f, matW = 328.0f, labelW = 58.0f;
     static float cellW() { return (matW - 20.0f - labelW) / (float) kModDests; }
     static float cellX (int d) { return matX + 10.0f + labelW + (float) d * cellW(); }
-    static float rowY (int s) { return 358.0f + (float) s * 25.0f; }
+    static constexpr float cellH = 19.0f;
+    static float rowY (int s) { return 356.0f + (float) s * 21.0f; }
 
     void applyShape (int s)
     {
@@ -937,32 +976,32 @@ private:
         const juce::Rectangle<float> c1 (152.0f, cardY, 200.0f, cardH), c2 (matX, cardY, matW, cardH);
         card (g, c1, "1", "SHAPE");
         card (g, c2, "2", "MOD MATRIX", on);
-        para (g, "Pick a start, then draw your own in the lane below.", 164.0f, 438.0f, 176.0f, 7.6f, col::label);
-        para (g, "RATE sets how long one pass takes, in time with your track.", 164.0f, 466.0f, 176.0f, 7.3f, col::muted);
+        text (g, 164.0f, 438.0f, "MOVE 2", on ? col::text : col::muted, 7.5f, W::extraBold, -1, 0.6f);
+        para (g, "A second wobble with its own rate and wave. Route it in the MOVE 2 row.", 164.0f, 476.0f, 176.0f, 7.3f, col::muted);
 
         // column titles
         static const char* head[] = { "PITCH", "SHAPE", "FILTER", "GROWL", "GRIT", "VOWEL", "COMB", "CHOP" };
         for (int d = 0; d < kModDests; ++d)
             text (g, cellX (d) + (cellW() - 3.0f) * 0.5f, 345.0f, head[d], col::muted, 6.0f, W::bold, 0, 0.2f);
         // rows: the source's name and what it is doing right now
-        static const char* src[] = { "MOVE", "ENV", "VELOCITY" };
+        static const char* src[] = { "MOVE", "ENV", "VELOCITY", "MOVE 2" };
         for (int s = 0; s < kModSources; ++s)
         {
             const float y = rowY (s);
-            text (g, matX + 10.0f, y + 2.5f, src[s], on ? col::text : col::muted, 7.5f, W::extraBold, -1, 0.4f);
-            const juce::Rectangle<float> bar (matX + 10.0f, y + 14.0f, labelW - 12.0f, 3.0f);
+            text (g, matX + 10.0f, y + 1.5f, src[s], on ? col::text : col::muted, 7.5f, W::extraBold, -1, 0.4f);
+            const juce::Rectangle<float> bar (matX + 10.0f, y + 13.0f, labelW - 12.0f, 3.0f);
             g.setColour (rgb (36, 36, 44)); g.fillRoundedRectangle (bar, 1.5f);
             g.setColour (t.acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, srcNow[(size_t) s])), 1.5f);
         }
         // CHOP is MOVE's alone
         for (int s = 1; s < kModSources; ++s)
         {
-            const juce::Rectangle<float> r (cellX (kDestChop), rowY (s), cellW() - 3.0f, 21.0f);
+            const juce::Rectangle<float> r (cellX (kDestChop), rowY (s), cellW() - 3.0f, cellH);
             g.setColour (rgb (30, 30, 37)); g.fillRoundedRectangle (r, 3.0f);
         }
         // the MOD ENV's shape
         {
-            const juce::Rectangle<float> r (466.0f, 444.0f, 46.0f, 38.0f);
+            const juce::Rectangle<float> r (466.0f, 458.0f, 46.0f, 36.0f);
             graphFrame (g, r);
             const float a = proc.getPlain ("menv_attack"), d = proc.getPlain ("menv_decay");
             const float total = a + d * 1.2f + 1.0f;
@@ -976,15 +1015,16 @@ private:
             }
             strokeGlow (g, p, on ? t.hi : col::muted, 1.0f, on ? 0.7f : 0.0f);
         }
-        text (g, 489.0f, 433.0f, "MOD ENV", col::muted, 6.0f, W::bold, 0, 0.6f);
+        text (g, 489.0f, 447.0f, "MOD ENV", col::muted, 6.0f, W::bold, 0, 0.6f);
         para (g, "Drag a cell up or down to send a source there, double-click to clear it. ENV rises and falls on each hit. "
-                 "VELOCITY follows how hard you play.", 522.0f, 440.0f, 158.0f, 7.0f, col::muted);
+                 "VELOCITY follows how hard you play.", 522.0f, 452.0f, 158.0f, 7.0f, col::muted);
     }
     ChoiceChips start, lines;
     ChoiceBox rate;
     juce::OwnedArray<juce::TextButton> shapes;
     std::array<std::array<std::unique_ptr<ModCell>, kModDests>, kModSources> cells;
     SmallKnob atk, dec;
+    ChoiceBox rate2, wave2;
     std::array<float, kModSources> srcNow {};
 };
 

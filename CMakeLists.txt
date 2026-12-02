@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(TOXN VERSION 0.2.1 LANGUAGES C CXX)
+project(TOXN VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,7 +70,8 @@ if(TOXN_BUILD_PLUGIN)
         Source/gui/Panels.cpp
         Source/gui/PresetBar.cpp
         Source/gui/Keys.cpp
-        Source/gui/AboutSplash.cpp)
+        Source/gui/AboutSplash.cpp
+        Source/gui/DragOut.cpp)
 
     target_include_directories(TOXN PRIVATE Source)
 
@@ -78,6 +79,7 @@ if(TOXN_BUILD_PLUGIN)
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_USE_MP3AUDIOFORMAT=1
         JUCE_DISPLAY_SPLASH_SCREEN=0)
 
     target_link_libraries(TOXN
@@ -117,6 +119,13 @@ if(TOXN_BUILD_TESTS)
             target_include_directories(ToxnAboutTest PRIVATE Source $<TARGET_PROPERTY:TOXN,INCLUDE_DIRECTORIES>)
             target_compile_definitions(ToxnAboutTest PRIVATE $<TARGET_PROPERTY:TOXN,COMPILE_DEFINITIONS> ABOUT_PROCESSOR=ToxnAudioProcessor)
             target_link_libraries(ToxnAboutTest PRIVATE TOXN ToxnFonts juce::juce_recommended_config_flags)
+
+            # RANDOM, SAMPLE and DRAG against the real processor and window.
+            juce_add_console_app(ToxnFeatureTest PRODUCT_NAME "ToxnFeatureTest")
+            target_sources(ToxnFeatureTest PRIVATE Tests/FeatureTest.cpp)
+            target_include_directories(ToxnFeatureTest PRIVATE Source $<TARGET_PROPERTY:TOXN,INCLUDE_DIRECTORIES>)
+            target_compile_definitions(ToxnFeatureTest PRIVATE $<TARGET_PROPERTY:TOXN,COMPILE_DEFINITIONS>)
+            target_link_libraries(ToxnFeatureTest PRIVATE TOXN ToxnFonts juce::juce_recommended_config_flags)
         endif()
 
         # Renders a riff through the VST3 to a WAV (only when asked for: -DTOXN_BUILD_TOOLS=ON).

@@ -18,6 +18,15 @@ struct PrintData
     static constexpr int refNote = 36;    // C1 in Ableton
 };
 
+/** Your own sound for the SAMPLE layer: mono, at the file's own sample rate. */
+struct SampleData
+{
+    std::vector<float> samples;
+    double sampleRate = 44100.0;
+    juce::String name;            // the file's name, for the screen
+    juce::String path;            // where it was loaded from (presets keep this)
+};
+
 class Engine
 {
 public:
@@ -31,9 +40,14 @@ public:
     void setPrint (std::shared_ptr<const PrintData> pd);
     std::shared_ptr<const PrintData> getPrint() const;
 
+    /** Swaps in your SAMPLE (message thread). The audio thread picks it up at the start of its next block. */
+    void setSample (std::shared_ptr<const SampleData> sd);
+    std::shared_ptr<const SampleData> getSample() const;
+
     /** Renders one note at MIDI 36 offline through the whole chain (up to SQUASH) and returns it. Message thread. */
     static std::shared_ptr<PrintData> renderPrint (const EngineParams& p, double sampleRate, double bpm,
-                                                   std::shared_ptr<const PrintData> source);
+                                                   std::shared_ptr<const PrintData> source,
+                                                   std::shared_ptr<const SampleData> sample = nullptr);
 
     // ---- read by the screen
     static constexpr int scopeSize = 16384;
@@ -54,6 +68,9 @@ public:
     std::atomic<float> bpm { 120.0f };
     std::atomic<bool> hostSync { false };
     std::atomic<float> printPlayhead { -1.0f };  // 0..1 through the print while it plays
+    std::atomic<float> sampleLevel { 0.0f };     // the SAMPLE's peak since the screen last looked
+    std::atomic<float> samplePlayhead { -1.0f }; // 0..1 through your sample, newest voice, -1 when silent
+    std::atomic<bool> soundingNow { false };     // any 808 voice or sample still playing at the end of the last block
 
     double getSampleRate() const { return sr; }
 
@@ -130,6 +147,27 @@ private:
     Smoother widthSm, outSm;
     OnePoleHP dcBlock;
     bool firstBlock = true;
+
+    // SAMPLE voices: started by each hit, separate from the 808's voices so a one-shot can outlast its note
+    struct SmpVoice
+    {
+        bool active = false, releasing = false, choking = false;
+        int note = 36;
+        double pos = 0.0, rate = 1.0, startPos = 0.0;
+        float gain = 1.0f, fade = 1.0f;
+        juce::uint32 age = 0;
+    };
+    static constexpr int kSmpVoices = 6;
+    std::array<SmpVoice, kSmpVoices> smpVoices;
+    juce::uint32 smpAge = 0;
+    float smpHpHz = -1.0f;
+    Svf smpHp;
+    void startSample (int note, float vel, const EngineParams& p);
+    void releaseSample (int note, bool all);
+    float renderSample (const SampleData& s, const EngineParams& p, float bendRatio);
+    mutable juce::SpinLock sampleLock;
+    std::shared_ptr<const SampleData> pendingSample, sampleNow;
+    std::vector<float> smpClean;
 
     // PRINT
     mutable juce::SpinLock printLock;

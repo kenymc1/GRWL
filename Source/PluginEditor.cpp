@@ -14,7 +14,7 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
       glide (p.apvts, "glide", "GLIDE"), bend (p.apvts, "bend", "BEND"), output (p.apvts, "out_gain", "OUTPUT"),
       presetBar (p), display (p), talkPad (p),
       tiles (p, [this] (int m) { selectModule (m); }),
-      master (p), core (p), lane (p), keyTray (p.keyboardState)
+      master (p), core (p), lane (p), keyTray (p.keyboardState), dragOut (p)
 {
     seenLearn = p.learnCount();
     lnf.setTheme (p.getTheme());
@@ -29,7 +29,7 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
         editors[(size_t) m]->setBounds (16, 304, 684, 216);
     }
     for (juce::Component* c : std::initializer_list<juce::Component*> { &voice, &glide, &bend, &output, &presetBar, &display, &talkPad,
-                                                                         &tiles, &master, &core, &lane, &themePicker, &keysToggle })
+                                                                         &tiles, &master, &core, &lane, &themePicker, &keysToggle, &dragOut })
         board.addAndMakeVisible (c);
     keyTray.setLookAndFeel (&lnf);
     addChildComponent (keyTray);
@@ -57,6 +57,7 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     lane.setBounds (456, 528, 528, 100);
     themePicker.setBounds (880, 664, 104, 24);
     keysToggle.setBounds (18, 664, 72, 24);
+    dragOut.setBounds (808, 636, 176, 24);   // the info bar stops short of it
 
     // the TOXN logo opens About: the version, and how to use TOXN with a MIDI controller (in the current theme's colours)
     logoHotspot.setTooltip ("About TOXN: the version, and how to use TOXN with a MIDI controller.");
@@ -156,6 +157,7 @@ void ToxnAudioProcessorEditor::timerCallback()
     tiles.update();
     master.update();
     lane.update();
+    dragOut.update();
     if (auto& ed = editors[(size_t) selected]) ed->update();
 
     auto& e = proc.getEngine();
@@ -178,7 +180,7 @@ void ToxnAudioProcessorEditor::timerCallback()
     {
         tempoText = t1; tempoSync = sync; info = i;
         board.repaint (juce::Rectangle<int> (630, 4, 114, 56));
-        board.repaint (juce::Rectangle<int> (16, 636, 968, 24));
+        board.repaint (juce::Rectangle<int> (16, 636, 786, 24));
     }
 }
 
@@ -264,7 +266,7 @@ void ToxnAudioProcessorEditor::paintBoard (juce::Graphics& g)
 
     // info bar
     {
-        const juce::Rectangle<float> r (16.0f, 636.0f, 968.0f, 24.0f);
+        const juce::Rectangle<float> r (16.0f, 636.0f, 786.0f, 24.0f);
         g.setColour (rgb (26, 26, 30));
         g.fillRoundedRectangle (r, 6.0f);
         g.setColour (t.acc);

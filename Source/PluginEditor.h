@@ -7,6 +7,7 @@
 #include "gui/PresetBar.h"
 #include "gui/Keys.h"
 #include "gui/AboutSplash.h"
+#include "gui/DragOut.h"
 
 /** TOXN's window. Everything sits on a 1000 x 700 board that scales with the window. */
 class ToxnAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -74,6 +75,7 @@ private:
     ThemePicker themePicker { *this };
     toxn::ui::KeysToggle keysToggle;
     toxn::ui::KeyTray keyTray;
+    toxn::ui::DragOut dragOut;
     mcea::LogoHotspot logoHotspot;
     std::unique_ptr<mcea::AboutSplash> about;
     bool keysShown = false;

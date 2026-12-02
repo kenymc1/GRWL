@@ -45,6 +45,8 @@ jobs:
         run: xvfb-run -a ./build/ToxnHostTest_artefacts/$BUILD_TYPE/ToxnHostTest build/TOXN_artefacts/$BUILD_TYPE/VST3/TOXN.vst3
       - name: The About splash opens from the logo
         run: xvfb-run -a ./build/ToxnAboutTest_artefacts/$BUILD_TYPE/ToxnAboutTest
+      - name: RANDOM, SAMPLE and DRAG
+        run: xvfb-run -a ./build/ToxnFeatureTest_artefacts/$BUILD_TYPE/ToxnFeatureTest
       - name: pluginval (third-party plugin validator by Tracktion)
         if: github.event_name == 'workflow_dispatch' && inputs.run_pluginval
         run: |

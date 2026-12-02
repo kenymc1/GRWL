@@ -69,8 +69,9 @@ ChainTiles::ChainTiles (ToxnAudioProcessor& p, std::function<void (int)> cb) : p
 
 juce::Rectangle<float> ChainTiles::tile (int i) const
 {
-    const float tw = (968.0f - (float) (kNumModules - 1) * 12.0f) / (float) kNumModules;
-    return { 16.0f + (float) i * (tw + 12.0f), 240.0f, tw, 56.0f };
+    // tiles sit in chain order on screen (SAMPLE comes right after LAYER), whatever their number
+    const float gap = 10.0f, tw = (968.0f - (float) (kNumModules - 1) * gap) / (float) kNumModules;
+    return { 16.0f + (float) displaySlot (i) * (tw + gap), 240.0f, tw, 56.0f };
 }
 
 int ChainTiles::hit (juce::Point<float> pos) const
@@ -104,7 +105,8 @@ juce::String ChainTiles::getTooltip()
         "TALK: formant and comb filters that make the bass speak. Click to open it.",
         "MOVE: a wobble you draw, in time with your track. Click to open it, draw the shape in the lane at the bottom.",
         "SQUASH: heavy three-band compression. Click to open it.",
-        "PRINT: records the sound so you can mangle it again. Click to open it." };
+        "PRINT: records the sound so you can mangle it again. Click to open it.",
+        "SAMPLE: your own sound, played with each note beside the 808, clean or through the mangler. Click to open it and load a file." };
     return hover >= 0 ? tips[hover] : juce::String ("The chain, left to right. Click a module to open it below.");
 }
 
@@ -167,6 +169,12 @@ juce::String ChainTiles::subtitle (int m) const
             const float a = proc.getPlain ("squash_amt");
             return juce::String ("3-band, ") + (a < 35.0f ? "light" : (a < 70.0f ? "heavy" : "hard"));
         }
+        case kSample:
+        {
+            auto sd = proc.getSample();
+            if (sd == nullptr || sd->samples.empty()) return "No sound loaded";
+            return sd->name;
+        }
         case kPrint:
         {
             auto pd = proc.getPrint();
@@ -192,6 +200,7 @@ void ChainTiles::update()
     for (auto& b : e.squashGr) gr = std::max (gr, std::abs (b.load()));
     now[kSquash] = proc.getPlain ("squash_on") > 0.5f ? juce::jlimit (0.0f, 1.0f, gr / 12.0f) * std::min (1.0f, env * 3.0f) : 0.0f;
     now[kPrint] = e.printPlayhead.load() >= 0.0f ? env : 0.0f;
+    now[kSample] = e.sampleLevel.exchange (0.0f);
     for (int m = 0; m < kNumModules; ++m)
     {
         const float v = isOn (m) ? juce::jlimit (0.0f, 1.0f, now[(size_t) m]) : 0.0f;
@@ -240,7 +249,10 @@ void ChainTiles::paintBoard (juce::Graphics& g)
         g.strokePath (p, juce::PathStrokeType (1.1f));
 
         text (g, r.getX() + 10.0f, r.getY() + 8.0f, moduleTitle (i), on && sel ? t.acc : (on ? col::text : rgb (120, 120, 132)), 12.0f, W::extraBold, -1, 0.4f);
-        text (g, r.getX() + 10.0f, r.getY() + 27.0f, subtitle (i), on ? col::label : rgb (100, 100, 112), 8.0f, W::medium);
+        g.setColour (on ? col::label : rgb (100, 100, 112));
+        g.setFont (LnF::inter (W::medium, 8.0f));
+        g.drawText (subtitle (i), juce::Rectangle<float> (r.getX() + 10.0f, r.getY() + 25.0f, r.getWidth() - 16.0f, 12.0f),
+                    juce::Justification::centredLeft, true);   // long names end in "..." inside the tile
         if (i == kCore && on)
         {
             g.setColour (t.acc);
@@ -252,7 +264,7 @@ void ChainTiles::paintBoard (juce::Graphics& g)
             g.setColour (sel ? t.acc : t.dim (0.4f));
             g.fillRoundedRectangle (r.getX() + 10.0f, r.getBottom() - 9.0f, (r.getWidth() - 20.0f) * lv, 3.0f, 1.0f);
         }
-        if (i < kNumModules - 1)
+        if (displaySlot (i) < kNumModules - 1)
         {
             juce::Path a;
             const float ax = r.getRight() + 6.0f, ay = r.getCentreY();
@@ -1214,6 +1226,192 @@ private:
     float seconds = 0.0f, playhead = -1.0f;
 };
 
+//============================================================================== SAMPLE
+class SampleEditor final : public ModuleEditor, public juce::FileDragAndDropTarget, public juce::TooltipClient
+{
+public:
+    explicit SampleEditor (ToxnAudioProcessor& p)
+        : ModuleEditor (p, kSample),
+          route (p.apvts, "smp_route", { "CLEAN", "MANGLE" }), keys (p.apvts, "smp_keys", { "FOLLOW", "FIXED" }),
+          mode (p.apvts, "smp_mode", { "ONE-SHOT", "HOLD" }),
+          level (p.apvts, "smp_level", "LEVEL"), root (p.apvts, "smp_root", "ROOT"), tune (p.apvts, "smp_tune", "TUNE"),
+          start (p.apvts, "smp_start", "START"), lowCut (p.apvts, "smp_lowcut", "LOW CUT")
+    {
+        blurb = "Your own sound, played with each note beside the 808. Load a file or drop one here.";
+        load.setButtonText ("LOAD");
+        load.setToggleState (true, juce::dontSendNotification);
+        load.setClickingTogglesState (false);
+        styleChip (load, 11.0f);
+        load.getProperties().set ("glow", true);
+        load.setTooltip ("Pick a WAV, AIFF, FLAC, OGG or MP3 to play with your notes. Up to 10 seconds, mixed to mono. You can also drop a file on this panel.");
+        load.onClick = [this] { choose(); };
+        clear.setButtonText ("CLEAR");
+        styleChip (clear, 9.0f);
+        clear.setTooltip ("Takes your sound out and switches SAMPLE off.");
+        clear.onClick = [this] { proc.clearSample(); message = {}; repaint(); };
+        for (auto* c : { &route, &keys, &mode }) { c->setFontSize (7.5f); c->gap = 3; }
+    }
+    void resized() override
+    {
+        put (load, 164.0f, 328.0f, 92.0f, 28.0f);
+        put (clear, 264.0f, 328.0f, 64.0f, 28.0f);
+        put (route, 212.0f, 446.0f, 124.0f, 17.0f);
+        put (keys, 212.0f, 468.0f, 124.0f, 17.0f);
+        put (mode, 212.0f, 490.0f, 124.0f, 17.0f);
+        const float x0 = 380.0f, step = 74.0f;
+        putKnob (level, x0, 445.0f, 11.0f, 56.0f);
+        putKnob (root, x0 + step, 445.0f, 11.0f, 56.0f);
+        putKnob (tune, x0 + step * 2.0f, 445.0f, 11.0f, 56.0f);
+        putKnob (start, x0 + step * 3.0f, 445.0f, 11.0f, 56.0f);
+        putKnob (lowCut, x0 + step * 4.0f, 445.0f, 11.0f, 56.0f);
+    }
+    juce::String getTooltip() override
+    {
+        return "Your sound. Drop an audio file here to load it. The light line is where START begins it, the white line is where it's playing.";
+    }
+    bool isInterestedInFileDrag (const juce::StringArray& files) override
+    {
+        for (auto& f : files) if (readable (juce::File (f))) return true;
+        return false;
+    }
+    void fileDragEnter (const juce::StringArray&, int, int) override { dropping = true; repaint(); }
+    void fileDragExit (const juce::StringArray&) override { dropping = false; repaint(); }
+    void filesDropped (const juce::StringArray& files, int, int) override
+    {
+        dropping = false;
+        for (auto& f : files) if (readable (juce::File (f))) { loadFile (juce::File (f)); break; }
+        repaint();
+    }
+    void update() override
+    {
+        auto sd = proc.getSample();
+        if (sd.get() != shown)
+        {
+            shown = sd.get();
+            peaks.clear();
+            name = {}; seconds = 0.0f;
+            if (sd != nullptr && ! sd->samples.empty())
+            {
+                const int cols = 500;
+                peaks.resize (cols);
+                const size_t n = sd->samples.size();
+                for (int c = 0; c < cols; ++c)
+                {
+                    const size_t a = n * (size_t) c / cols, b = std::max (a + 1, n * (size_t) (c + 1) / cols);
+                    float mn = 0.0f, mx = 0.0f;
+                    for (size_t i = a; i < b && i < n; ++i) { mn = std::min (mn, sd->samples[i]); mx = std::max (mx, sd->samples[i]); }
+                    peaks[(size_t) c] = { mn, mx };
+                }
+                name = sd->name;
+                seconds = (float) ((double) n / sd->sampleRate);
+            }
+        }
+        playhead = proc.getEngine().samplePlayhead.load();
+        repaint();
+    }
+private:
+    static bool readable (const juce::File& f)
+    {
+        return f.existsAsFile() && f.hasFileExtension ("wav;aif;aiff;flac;ogg;mp3");
+    }
+    void loadFile (const juce::File& f)
+    {
+        message = proc.loadSampleFile (f);
+        if (message.isEmpty()) lastFolder = f.getParentDirectory();
+        update();
+    }
+    void choose()
+    {
+        auto dir = lastFolder;
+        if (! dir.isDirectory())
+            if (auto sd = proc.getSample(); sd != nullptr && sd->path.isNotEmpty()) dir = juce::File (sd->path).getParentDirectory();
+        if (! dir.isDirectory()) dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+        chooser = std::make_unique<juce::FileChooser> ("Load a sound into TOXN", dir, "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+        juce::Component::SafePointer<SampleEditor> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe] (const juce::FileChooser& fc)
+                              {
+                                  if (safe == nullptr) return;
+                                  const auto f = fc.getResult();
+                                  if (f.existsAsFile()) safe->loadFile (f);
+                              });
+    }
+    void paintBody (juce::Graphics& g) override
+    {
+        const auto& t = themeOf (*this);
+        const bool on = moduleOn();
+        drawPanel (g, { 152.0f, cardY, 538.0f, cardH }, cardFill, cardEdge, 6.0f);
+
+        // what's loaded, or why it didn't load
+        if (message.isNotEmpty())
+        {
+            g.setColour (rgb (255, 120, 110));
+            g.setFont (LnF::inter (W::bold, 8.0f));
+            g.drawFittedText (message, juce::Rectangle<int> (340, 326, 338, 32), juce::Justification::centredRight, 2);
+        }
+        else if (peaks.empty())
+            text (g, 678.0f, 337.0f, "NO SOUND LOADED", col::muted, 8.0f, W::bold, 1, 0.6f);
+        else
+        {
+            g.setColour (on ? t.hi : col::label);
+            g.setFont (LnF::inter (W::bold, 9.0f));
+            g.drawText (name.toUpperCase(), juce::Rectangle<float> (340.0f, 327.0f, 338.0f, 14.0f), juce::Justification::centredRight, true);
+            text (g, 678.0f, 344.0f, juce::String (seconds, 2) + " s  /  mono  /  saved with your song", col::muted, 7.5f, W::medium, 1);
+        }
+
+        // the waveform
+        const juce::Rectangle<float> r (164.0f, 366.0f, 514.0f, 70.0f);
+        drawPanel (g, r, col::well, dropping ? t.acc : rgb (36, 36, 44), 4.0f);
+        g.setColour (rgb (32, 32, 40)); g.fillRect (r.getX(), r.getCentreY(), r.getWidth(), 1.0f);
+        if (peaks.empty())
+        {
+            text (g, r.getCentreX(), r.getCentreY() - 13.0f, dropping ? "DROP IT" : "DROP A SOUND HERE", dropping ? t.acc : col::label, 9.0f, W::bold, 0, 1.6f);
+            text (g, r.getCentreX(), r.getCentreY() + 3.0f, "a one-shot, a texture, a vocal: it plays with every note", col::muted, 8.0f, W::medium, 0);
+        }
+        else
+        {
+            const float x0 = r.getX() + 4.0f, w = r.getWidth() - 8.0f;
+            const float dx = w / (float) peaks.size(), half = (r.getHeight() - 10.0f) * 0.5f;
+            juce::Path band;
+            band.startNewSubPath (x0, r.getCentreY() - peaks[0].second * half);
+            for (size_t i = 1; i < peaks.size(); ++i) band.lineTo (x0 + dx * (float) i, r.getCentreY() - juce::jlimit (-1.0f, 1.0f, peaks[i].second) * half);
+            for (size_t i = peaks.size(); i-- > 0;) band.lineTo (x0 + dx * (float) i, r.getCentreY() - juce::jlimit (-1.0f, 1.0f, peaks[i].first) * half);
+            band.closeSubPath();
+            g.setColour ((on ? t.acc : col::muted).withAlpha (0.35f)); g.fillPath (band);
+            g.setColour (on ? t.hi : col::label); g.strokePath (band, juce::PathStrokeType (0.8f));
+            // START: the part before it is skipped
+            const float st = juce::jlimit (0.0f, 0.9f, proc.getPlain ("smp_start") / 100.0f);
+            if (st > 0.0f)
+            {
+                g.setColour (col::well.withAlpha (0.7f));
+                g.fillRect (x0, r.getY() + 1.0f, w * st, r.getHeight() - 2.0f);
+                g.setColour (t.acc.withAlpha (0.8f));
+                g.fillRect (x0 + w * st, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f);
+            }
+            if (playhead >= 0.0f && on)
+            {
+                const float x = x0 + w * juce::jlimit (0.0f, 1.0f, playhead);
+                g.setColour (juce::Colours::white); g.fillRect (x, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f);
+            }
+            if (dropping) text (g, r.getCentreX(), r.getCentreY() - 6.0f, "DROP TO SWAP IT", t.acc, 9.0f, W::bold, 0, 1.6f);
+        }
+
+        text (g, 164.0f, 449.0f, "GOES TO", col::muted, 7.0f, W::bold, -1, 0.6f);
+        text (g, 164.0f, 471.0f, "PITCH", col::muted, 7.0f, W::bold, -1, 0.6f);
+        text (g, 164.0f, 493.0f, "PLAYS", col::muted, 7.0f, W::bold, -1, 0.6f);
+    }
+    juce::TextButton load, clear;
+    ChoiceChips route, keys, mode;
+    SmallKnob level, root, tune, start, lowCut;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::File lastFolder;
+    const SampleData* shown = nullptr;
+    std::vector<std::pair<float, float>> peaks;
+    juce::String name, message;
+    float seconds = 0.0f, playhead = -1.0f;
+    bool dropping = false;
+};
+
 std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor& p, int m)
 {
     switch (m)
@@ -1225,6 +1423,7 @@ std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor& p, int m)
         case kMove:   return std::make_unique<MoveEditor> (p);
         case kSquash: return std::make_unique<SquashEditor> (p);
         case kPrint:  return std::make_unique<PrintEditor> (p);
+        case kSample: return std::make_unique<SampleEditor> (p);
         default:      return std::make_unique<CoreEditor> (p);
     }
 }

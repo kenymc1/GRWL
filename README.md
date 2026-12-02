@@ -9,9 +9,11 @@ An 808 sound design synth by McEastlandAudio, in the same family as HITT and CKT
 - **TALK:** formant and comb filters that make the bass speak. Drag the TALK PAD to play the vowels. DRIVE pushes the sound again after the mouths, so the vowels come out thick instead of thin.
 - **MOVE:** a wobble you draw in the lane, in time with your track, plus **MOVE 2**, a second synced wobble with its own rate and wave (sine, triangle, saws, square, random), so wobble and talk can move separately. The **mod matrix**: MOVE, MOVE 2, a MOD ENV and VELOCITY can each push the pitch, SHAPE (FM depth on the FM wave), FILTER, GROWL, GRIT, VOWEL and COMB, and MOVE can chop the volume. Drag a cell up or down.
 - **SQUASH:** OTT-style three-band squashing. Loud parts come down, quiet parts come up, and it gives the level back, so the growl gets dense without getting quieter.
+- **SAMPLE:** your own sound as a layer. LOAD a WAV, AIFF, FLAC, OGG or MP3 (or drop one on the panel) and it plays with every note beside the 808: CLEAN keeps it untouched, MANGLE sends it through the chain. It follows your notes from its ROOT, or stays FIXED; ONE-SHOT lets it ring out, HOLD stops it with the key. LEVEL, TUNE, START and LOW CUT shape it. The sound is saved inside your Live set, so it comes back even if the file moves.
 - **PRINT:** bounces the sound into a new layer that plays from your notes, so the whole chain can mangle it again.
 - **MANGLE:** one big knob that pushes every module at once.
 - **GROWL:** one fader beside MANGLE. It opens a mouth from U to O to A, pushes the LAYER's FM and drives it, all in tune. Ride it, or send MOVE to it.
+- **DRAG:** bottom right. Play something, then drag the chip into Live and it drops what you just played as a WAV clip: from the first note until it rings out, up to 30 seconds. The files stay in Music/McEastlandAudio/TOXN Bounces so your sets never lose them. Right-click it to save a copy somewhere else or open the folder.
 - **S49 and other controllers:** the eight most important controls come first, so a controller that follows the plugin lands on GROWL, MANGLE, VOWEL, CUTOFF, LAYER FM, GRIT 1 DRIVE, SQUASH and DROP. Right-click any control to MIDI learn it; the mapping is saved with your set. See INSTALL.md.
 
 ## Your look
@@ -27,7 +29,9 @@ VST3 and standalone on Mac and Windows, Audio Unit on Mac. Every control can be 
 
 ## Presets, snapshots, undo
 
-22 factory presets: Init, a clean 808 bank (Classic Boom, Deep Sub, Short Punchy, Knock, Long Glide, Square Bounce, Distorted Trap, FM Growl 808) and a tearout bank (Gutter Talk, Wobble Mouth, Riddim Chop, Laser Zap, Metal Growl, Screech Pit, Rectified Rage, Yoi Growl, Tearout Stack, Band Shred, Wah Ride, Filter Yoi, FM Snarl). Save your own with SAVE, press **ROLL** for a fresh idea, use four snapshots A to D, and UNDO and REDO.
+26 factory presets: Init, a clean 808 bank (Classic Boom, Deep Sub, Short Punchy, Knock, Long Glide, Square Bounce, Distorted Trap, FM Growl 808) and a tearout bank (Gutter Talk, Wobble Mouth, Riddim Chop, Laser Zap, Metal Growl, Screech Pit, Rectified Rage, Yoi Growl, Tearout Stack, Band Shred, Wah Ride, Filter Yoi, FM Snarl, Wide Snarl, Double Wob, Hiss Rip, Notch Yoi). Save your own with SAVE, use four snapshots A to D, and UNDO and REDO.
+
+**RANDOM** rolls a fresh tearout patch from scratch: a layer, distortion, filter, talk, a drawn wobble and squash, each picked from ranges that stay musical. TOXN plays each roll quietly to itself first and throws away anything silent or just noise. Your voice mode, glide, bend, tuning, output and SAMPLE stay as they are, and UNDO takes a roll back. Right-click RANDOM for a clean 808 instead, or to vary a factory preset (the old ROLL).
 
 ## Building
 
@@ -42,6 +46,7 @@ Tests:
 
 - `ToxnDspTests`: the sound engine (pitch drop, glide, every module, PRINT layers, stability at extreme settings).
 - `ToxnHostTest path/to/TOXN.vst3`: loads the VST3 the way a DAW does, plays MIDI, automates it, saves and reloads it with a print, color, analyzer and keyboard, and opens the screen.
-- `ToxnUiPreview path/to/TOXN.vst3 [seconds] [width] ["Param=0..1" ...] [theme=0..2] [analyzer=0..3] [module=0..5] [keys=1] [print=1] [shot=file.png]`: opens the screen with a bass line playing.
+- `ToxnFeatureTest` (Linux, under a display): RANDOM, SAMPLE and DRAG against the real processor and window.
+- `ToxnUiPreview path/to/TOXN.vst3 [seconds] [width] ["Param=0..1" ...] [theme=0..2] [analyzer=0..3] [module=0..8] [keys=1] [print=1] [shot=file.png]`: opens the screen with a bass line playing.
 
 Installers are built on GitHub Actions: every push runs the Linux build and tests; press **Run workflow** on the Actions tab for the Mac .pkg and Windows .exe. See INSTALL.md for installing.

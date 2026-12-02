@@ -5,7 +5,7 @@ namespace toxn::ui
 {
 PresetBar::PresetBar (ToxnAudioProcessor& p) : proc (p)
 {
-    for (auto* b : { &prev, &next, &saveButton, &roll, &copy, &undo, &redo })
+    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &prev, &next, &saveButton, &roll, &copy, &undo, &redo })
     {
         styleChip (*b, 9.5f, false);
         addAndMakeVisible (b);
@@ -16,14 +16,20 @@ PresetBar::PresetBar (ToxnAudioProcessor& p) : proc (p)
     roll.getProperties().set ("iconPad", 26);
     undo.getProperties().set ("iconPad", 20);
     redo.getProperties().set ("iconPad", 20);
-    roll.onClick = [this] { proc.rollPreset(); refresh(); };
+    roll.onClick = [this]
+    {
+        if (roll.lastMods.isPopupMenu()) { randomMenu(); return; }
+        proc.randomPatch (0);
+        refresh();
+    };
     copy.onClick = [this] { copyMenu(); };
     undo.onClick = [this] { proc.undo(); refresh(); };
     redo.onClick = [this] { proc.redo(); refresh(); };
     prev.setTooltip ("Previous preset.");
     next.setTooltip ("Next preset.");
     saveButton.setTooltip ("Save these settings as your own preset.");
-    roll.setTooltip ("Roll a new idea: a random preset with its mangling knobs nudged. Press again for another.");
+    roll.setTooltip ("RANDOM: a fresh tearout patch, built from scratch in time with your track. Press again for another, UNDO to go back. "
+                     "Right-click for a clean 808, or to vary a factory preset.");
     copy.setTooltip ("Copy this snapshot to another letter.");
     undo.setTooltip ("Undo the last change.");
     redo.setTooltip ("Redo what you undid.");
@@ -50,11 +56,26 @@ void PresetBar::resized()
     name.setBounds (26, 0, 276, 24);
     next.setBounds (306, 0, 22, 24);
     saveButton.setBounds (334, 0, 48, 24);
-    roll.setBounds (388, 0, 76, 24);
+    roll.setBounds (388, 0, 88, 24);
     for (int i = 0; i < 4; ++i) snaps[(size_t) i].setBounds (592 + i * 32, 0, 28, 24);
     copy.setBounds (722, 0, 46, 24);
     undo.setBounds (852, 0, 56, 24);
     redo.setBounds (912, 0, 56, 24);
+}
+
+void PresetBar::randomMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (1, "Fresh tearout patch");
+    m.addItem (2, "Fresh clean 808");
+    m.addItem (3, "Vary a factory preset");
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&roll), [this] (int r)
+    {
+        if (r == 1) proc.randomPatch (0);
+        else if (r == 2) proc.randomPatch (1);
+        else if (r == 3) proc.rollPreset();
+        refresh();
+    });
 }
 
 void PresetBar::refresh()
@@ -100,7 +121,7 @@ void PresetBar::paintOverChildren (juce::Graphics& g)
         juce::Path tri; tri.addTriangle (cx - k * 2.5f, cy - 3.6f, cx - k * 2.5f, cy + 3.6f, cx + k * 3.2f, cy);
         g.setColour (juce::Colour (190, 190, 200)); g.fillPath (tri);
     }
-    // the dice on ROLL and the arrows on UNDO and REDO
+    // the dice on RANDOM and the arrows on UNDO and REDO
     const auto rb = roll.getBounds().toFloat();
     const juce::Rectangle<float> die (rb.getX() + 8.0f, rb.getCentreY() - 7.0f, 14.0f, 14.0f);
     g.setColour (col::text);
@@ -166,7 +187,7 @@ void PresetBar::showMenu()
 void PresetBar::save()
 {
     saveWindow = std::make_unique<juce::AlertWindow> ("Save preset", "Give your preset a name.", juce::MessageBoxIconType::NoIcon, this);
-    saveWindow->addTextEditor ("name", proc.getPresetName().startsWith ("ROLL from ") ? juce::String() : proc.getPresetName());
+    saveWindow->addTextEditor ("name", proc.getPresetName().startsWith ("ROLL from ") || proc.getPresetName().startsWith ("RANDOM") ? juce::String() : proc.getPresetName());
     saveWindow->addButton ("SAVE", 1, juce::KeyPress (juce::KeyPress::returnKey));
     saveWindow->addButton ("CANCEL", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     juce::Component::SafePointer<PresetBar> safe (this);

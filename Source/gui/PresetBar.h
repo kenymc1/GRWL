@@ -5,7 +5,7 @@ class ToxnAudioProcessor;
 
 namespace toxn::ui
 {
-/** The preset bar: step through presets, pick one from the list, SAVE, ROLL, snapshots A to D, COPY, UNDO and REDO. */
+/** The preset bar: step through presets, pick one from the list, SAVE, RANDOM, snapshots A to D, COPY, UNDO and REDO. */
 class PresetBar final : public juce::Component
 {
 public:
@@ -28,8 +28,18 @@ private:
     void copyMenu();
 
     ToxnAudioProcessor& proc;
+    /** A chip that also remembers how it was clicked, so a right-click can open a menu. */
+    struct MenuChip final : juce::TextButton
+    {
+        using juce::TextButton::TextButton;
+        using juce::TextButton::clicked;
+        juce::ModifierKeys lastMods;
+        void clicked (const juce::ModifierKeys& m) override { lastMods = m; }
+    };
+    void randomMenu();
     juce::TextButton prev, next,
-                     saveButton { "SAVE" }, roll { "ROLL" }, copy { "COPY" }, undo { "UNDO" }, redo { "REDO" };
+                     saveButton { "SAVE" }, copy { "COPY" }, undo { "UNDO" }, redo { "REDO" };
+    MenuChip roll { "RANDOM" };
     std::array<juce::TextButton, 4> snaps;
     NameBox name { *this };
     juce::String shownName, shownTag;

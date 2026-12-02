@@ -77,6 +77,17 @@ struct EngineParams
     float noiseLevel = 0.0f, noiseColor = 0.5f;   // NOISE into the mangler
     float mangle = 0.5f, monoBelow = 120.0f, width = 0.3f, outDb = 0.0f;
     int clip = 1;
+
+    // SAMPLE: your own sound, played with each note
+    bool smpOn = false;
+    float smpLevelDb = -6.0f;
+    int smpRoute = 0;             // 0 clean (beside the chain), 1 into the mangler with the 808
+    bool smpFollow = true;        // follow the keys from smpRoot, or always play at its own pitch
+    int smpRoot = 36;
+    float smpTune = 0.0f;         // semitones
+    bool smpHold = false;         // one-shot, or stop when the note is let go
+    float smpStart = 0.0f;        // 0..0.9 of the file
+    float smpLowCut = 0.0f;       // Hz, 0 = off
 };
 
 /** Where the host's song is, for one block. */

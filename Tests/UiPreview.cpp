@@ -1,6 +1,6 @@
 // TOXN - opens the built TOXN.vst3 in a window and plays a bass line into it in real time, at 140 BPM,
 // so the scope, analyzers, talk pad, tiles and meters can be checked (and screenshotted) without a DAW.
-// Usage: ToxnUiPreview /path/to/TOXN.vst3 [seconds] [width] [Param Name=0..1 ...] [theme=0..2] [analyzer=0..3] [module=0..5] [print=1]
+// Usage: ToxnUiPreview /path/to/TOXN.vst3 [seconds] [width] [Param Name=0..1 ...] [theme=0..2] [analyzer=0..3] [module=0..8] [print=1]
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <cstdio>

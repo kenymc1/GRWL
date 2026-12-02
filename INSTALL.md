@@ -6,9 +6,9 @@ This copy of TOXN isn't signed by Apple or Microsoft yet, so your computer will 
 
 ## Mac (macOS 11 or later, Apple Silicon or Intel)
 
-1. Double-click **TOXN-0.2.1-mac.pkg**. If you got a .zip, double-click it first to get the .pkg.
+1. Double-click **TOXN-0.3.0-mac.pkg**. If you got a .zip, double-click it first to get the .pkg.
 2. macOS says it can't check the file for malware. That's because it isn't signed yet. Click **Done** (or **OK**).
-3. Open **System Settings > Privacy & Security**. Scroll down to the message about TOXN-0.2.1-mac.pkg and click **Open Anyway**. Enter your Mac password, then click **Open Anyway** again.
+3. Open **System Settings > Privacy & Security**. Scroll down to the message about TOXN-0.3.0-mac.pkg and click **Open Anyway**. Enter your Mac password, then click **Open Anyway** again.
    - On macOS 14 (Sonoma) or older, you can instead right-click the .pkg, choose **Open**, then click **Open**.
 4. Follow the installer. It installs:
    - **VST3:** for Ableton Live and most music apps
@@ -17,7 +17,7 @@ This copy of TOXN isn't signed by Apple or Microsoft yet, so your computer will 
 
 ## Windows (10 or 11, 64-bit)
 
-1. Double-click **TOXN-0.2.1-windows.exe**. If you got a .zip, right-click it, choose **Extract All**, then open the .exe inside.
+1. Double-click **TOXN-0.3.0-windows.exe**. If you got a .zip, right-click it, choose **Extract All**, then open the .exe inside.
    - Your web browser may warn about the download first. Choose **Keep** (in Edge, click **...** then **Keep**, then **Show more > Keep anyway**).
 2. Windows shows **"Windows protected your PC"**. Click **More info**, then **Run anyway**.
 3. Click **Yes** when Windows asks for permission, then follow the installer. The plugin goes to `C:\Program Files\Common Files\VST3`, the folder every music app checks.
@@ -36,6 +36,10 @@ In Logic or GarageBand, TOXN is under **Instruments > AU Instruments > McEastlan
 2. Press play. You hear a clean 808. Pick a preset from the bank (the 808 ones are clean, the TEAROUT ones are mangled), or turn **MANGLE** up.
 3. In MONO, overlap two notes in the clip and the 808 glides between them.
 4. Press **PRINT** to bounce the sound into a new layer, switch on **PLAY PRINT**, and the modules mangle the print again.
+
+5. Press **RANDOM** (next to SAVE) for a brand new tearout patch. Don't like it? Press it again, or UNDO.
+6. Click **SAMPLE** in the chain, then **LOAD** (or drop an audio file on the panel). Your sound now plays with every note beside the 808.
+7. Play a phrase, then drag the **DRAG** chip at the bottom right onto an audio track in Live. What you just played drops in as a WAV clip.
 
 Pick your **COLOR** at the bottom right and your analyzer at the top right of the display. Click **KEYS** at the bottom left for an on-screen keyboard to try sounds with the mouse. All of these are saved with your set.
 

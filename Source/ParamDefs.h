@@ -11,7 +11,11 @@ namespace toxn
 constexpr int kNumStages = 3;     // GRIT stages
 constexpr int kMovePoints = 16;   // points on the MOVE shape
 
-enum Module { kCore = 0, kLayer, kGrit, kFilter, kTalk, kMove, kSquash, kPrint, kNumModules };
+// SAMPLE was added last (so saved sessions keep their module numbers), but sits after LAYER on screen: see displaySlot().
+enum Module { kCore = 0, kLayer, kGrit, kFilter, kTalk, kMove, kSquash, kPrint, kSample, kNumModules };
+/** Where each module's tile sits in the chain on screen, left to right. */
+inline int displaySlot (int m) { static const int s[] = { 0, 1, 3, 4, 5, 6, 7, 8, 2 }; return s[std::clamp (m, 0, (int) kNumModules - 1)]; }
+inline int moduleAtSlot (int slot) { static const int m[] = { 0, 1, 8, 2, 3, 4, 5, 6, 7 }; return m[std::clamp (slot, 0, (int) kNumModules - 1)]; }
 
 /** The mod matrix: sources (rows) and what they can push (columns). */
 constexpr int kModSources = 4;   // MOVE, ENV, VELOCITY, MOVE 2
@@ -224,6 +228,21 @@ inline const std::vector<ParamDef>& paramDefs()
         C ("clip", "Clip", { "Off", "Soft", "Hard" }, 1, "A last clipper so TOXN never goes over 0 dB. SOFT is smooth, HARD is louder and rougher.");
         F ("out_gain", "Output", -24, 12, 0, "dB", "Level coming out of TOXN.");
 
+        // ---- SAMPLE: your own sound, played with each note. Added in 0.3.0 and off by default, so older sets sound the same.
+        B ("smp_on", "Sample On", false, "SAMPLE: load your own sound and TOXN plays it with each note, as a layer beside the 808.");
+        F ("smp_level", "Sample Level", -36, 6, -6, "dB", "How loud your sample plays.");
+        C ("smp_route", "Sample Route", { "Clean", "Mangle" }, 0,
+           "CLEAN: your sample plays beside the 808, untouched by the chain. MANGLE: it goes through GRIT, FILTER, TALK and the rest with the 808 "
+           "(its lows below CLEAN LOW END stay clean).");
+        C ("smp_keys", "Sample Keys", { "Follow", "Fixed" }, 0,
+           "FOLLOW: the sample plays at the note you play, tuned from ROOT. FIXED: it always plays at its own pitch, like a drum hit.");
+        I ("smp_root", "Sample Root", 24, 84, 36, "note", "The note your sample sounds at its own pitch. C1 (Ableton's naming) is where TOXN's 808 sits.");
+        F ("smp_tune", "Sample Tune", -24, 24, 0, "st", "Tunes your sample up or down, in semitones.");
+        C ("smp_mode", "Sample Length", { "One-Shot", "Hold" }, 0,
+           "ONE-SHOT: the sample plays to its end on every hit. HOLD: it stops when you let go of the note (with the 808's RELEASE).");
+        F ("smp_start", "Sample Start", 0, 90, 0, "%", "Where in the file the sample starts, to skip a silent or soft beginning.");
+        F ("smp_lowcut", "Sample Low Cut", 0, 400, 0, "Hz", "Cuts your sample's lows below this, so it doesn't fight the 808's sub. All the way down is off.", 120);
+
         // The eight that matter most come first, so a controller that maps the first eight parameters by itself
         // (like the Komplete Kontrol S49 in Ableton Live) puts them on its eight knobs. The order is only for hosts:
         // sessions, presets and snapshots find every parameter by its name, so moving them breaks nothing.
@@ -252,8 +271,15 @@ inline const ParamDef* findDef (const std::string& id)
     return nullptr;
 }
 
-inline const char* moduleTitle (int m) { static const char* k[] = { "808", "LAYER", "GRIT", "FILTER", "TALK", "MOVE", "SQUASH", "PRINT" }; return k[m]; }
-inline const char* moduleOnId (int m) { static const char* k[] = { "", "mid_on", "grit_on", "filt_on", "talk_on", "move_on", "squash_on", "print_on" }; return k[m]; }
+inline const char* moduleTitle (int m) { static const char* k[] = { "808", "LAYER", "GRIT", "FILTER", "TALK", "MOVE", "SQUASH", "PRINT", "SAMPLE" }; return k[m]; }
+inline const char* moduleOnId (int m) { static const char* k[] = { "", "mid_on", "grit_on", "filt_on", "talk_on", "move_on", "squash_on", "print_on", "smp_on" }; return k[m]; }
+
+/** A MIDI note as Ableton names it: 36 is C1. */
+inline std::string noteName (int n)
+{
+    static const char* k[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    return std::string (k[((n % 12) + 12) % 12]) + std::to_string (n / 12 - 2);
+}
 
 /** The vowel name nearest to a TALK vowel value (0..1). */
 inline const char* vowelName (float v) { static const char* k[] = { "A", "E", "I", "O", "U" }; return k[std::clamp ((int) std::lround (v * 4.0f), 0, 4)]; }

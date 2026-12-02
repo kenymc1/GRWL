@@ -1,7 +1,9 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "dsp/Engine.h"
 #include "ParamDefs.h"
+#include "TakeRecorder.h"
 
 class ToxnAudioProcessor final : public juce::AudioProcessor,
                                  private juce::AudioProcessorParameter::Listener
@@ -52,7 +54,11 @@ public:
     void stepPreset (int delta);
     /** Saves the current settings as your own preset. Returns an empty string, or what went wrong. */
     juce::String saveUserPreset (const juce::String& name);
+    /** VARY: a random factory preset with its mangling knobs nudged. */
     void rollPreset();
+    /** RANDOM: a fresh patch built from scratch inside ranges that stay musical. kind 0 is tearout, 1 a clean 808.
+        Several tries are rendered off-screen and anything near silent or just noise is thrown away. Undo takes it back. */
+    void randomPatch (int kind);
     juce::String getPresetName() const { return apvts.state.getProperty ("presetName", "Init").toString(); }
     juce::String getPresetTag() const;
     int getPresetIndex() const;
@@ -89,6 +95,21 @@ public:
     void setSelectedModule (int m) { apvts.state.setProperty ("uiModule", m, nullptr); }
 
     toxn::EngineParams readParams() const;
+    /** The engine settings for any set of plain values, looked up by parameter id. */
+    static toxn::EngineParams paramsFrom (const std::function<float (const std::string&)>& value);
+
+    // ---- SAMPLE: your own sound as a layer
+    /** Loads an audio file (WAV, AIFF, FLAC, OGG or MP3) as the SAMPLE. Returns an empty string, or what went wrong. */
+    juce::String loadSampleFile (const juce::File& f);
+    void clearSample();
+    std::shared_ptr<const toxn::SampleData> getSample() const { return engine.getSample(); }
+    static constexpr double maxSampleSeconds = 10.0;
+
+    // ---- DRAG OUT: what you last played, as a WAV
+    toxn::TakeRecorder& getTakes() { return takes; }
+    /** Writes the last take as a 24-bit WAV into the bounce folder and returns it (or an invalid File and the reason). */
+    juce::File writeTake (juce::String& error);
+    static juce::File bounceFolder();
 
     // ---- MIDI learn: right-click a control, then move a knob, fader or button on your controller
     /** The next CC that arrives drives this parameter. */
@@ -120,6 +141,11 @@ private:
     void parameterGestureChanged (int index, bool starting) override;
 
     toxn::Engine engine;
+    toxn::TakeRecorder takes;
+    juce::AudioFormatManager formats;
+    std::shared_ptr<const toxn::SampleData> sampleKeep[2];   // so a replaced sample is never freed on the audio thread
+    void setSampleData (std::shared_ptr<const toxn::SampleData> sd);
+    int randomCount = 0;
     std::unordered_map<std::string, std::atomic<float>*> paramMap;
     std::atomic<float>* p (const std::string& id) const { return paramMap.at (id); }
 

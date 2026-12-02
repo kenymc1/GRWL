@@ -93,7 +93,8 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     dcBlock.setCutoff (sr, 8.0);
     dry.assign (kChunk, 0.0f); low.assign (kChunk, 0.0f); high.assign (kChunk, 0.0f); mv.assign (kChunk, 0.0f);
     upBuf.assign (kChunk, 0.0f);   // the 808's pitch per sample, for the comb and the filter's key follow
-    for (auto* b : { &modFilt, &modGrit, &modVowel, &modComb, &growlArr, &midDry, &uniDry, &sideDry, &noiseDry }) b->assign (kChunk, 0.0f);
+    for (auto* b : { &modFilt, &modGrit, &modVowel, &modComb, &growlArr, &midDry, &uniDry, &sideDry, &noiseDry, &smpClean }) b->assign (kChunk, 0.0f);
+    smpHpHz = -1.0f;
     reset();
 }
 
@@ -114,6 +115,8 @@ void Engine::reset()
     monoSplit.reset(); widthDelay.reset(); dcBlock.reset();
     uniSplit.reset(); sideSplit.reset(); sideSplit2.reset(); noiseHp.reset(); noiseLp.reset();
     move2Cycle = -1; move2Hold = 0.0f;
+    for (auto& sv : smpVoices) sv = SmpVoice();
+    smpHp.reset();
     internalPpq = 0.0;
     firstBlock = true;
     gritWasOn = talkWasOn = false;
@@ -130,6 +133,82 @@ std::shared_ptr<const PrintData> Engine::getPrint() const
 {
     const juce::SpinLock::ScopedLockType l (printLock);
     return pendingPrint;
+}
+
+void Engine::setSample (std::shared_ptr<const SampleData> sd)
+{
+    const juce::SpinLock::ScopedLockType l (sampleLock);
+    pendingSample = std::move (sd);
+}
+
+std::shared_ptr<const SampleData> Engine::getSample() const
+{
+    const juce::SpinLock::ScopedLockType l (sampleLock);
+    return pendingSample;
+}
+
+//============================================================================== SAMPLE
+void Engine::startSample (int note, float vel, const EngineParams& p)
+{
+    if (sampleNow == nullptr || sampleNow->samples.size() < 64) return;
+    // MONO: a new hit chokes the last one. POLY: the same key pressed again chokes its own last hit.
+    for (auto& sv : smpVoices)
+        if (sv.active && ! sv.choking && (! p.poly || sv.note == note)) sv.choking = true;
+    SmpVoice* pick = nullptr;
+    for (auto& sv : smpVoices) if (! sv.active) { pick = &sv; break; }
+    if (pick == nullptr)
+    {
+        pick = &smpVoices[0];
+        for (auto& sv : smpVoices) if (sv.age < pick->age) pick = &sv;
+    }
+    auto& sv = *pick;
+    const float semis = (p.smpFollow ? (float) (note - p.smpRoot) + p.tuneSt : 0.0f) + p.smpTune;
+    sv = SmpVoice();
+    sv.active = true;
+    sv.note = note;
+    sv.rate = sampleNow->sampleRate / sr * std::pow (2.0, (double) semis / 12.0);
+    sv.startPos = sv.pos = std::floor (clamp01 (p.smpStart) * (double) (sampleNow->samples.size() - 1));
+    sv.gain = dbToGain (p.smpLevelDb) * (0.45f + 0.55f * vel);
+    sv.age = ++smpAge;
+}
+
+void Engine::releaseSample (int note, bool all)
+{
+    for (auto& sv : smpVoices)
+        if (sv.active && (all || sv.note == note)) sv.releasing = true;
+}
+
+float Engine::renderSample (const SampleData& s, const EngineParams& p, float bendRatio)
+{
+    const auto& d = s.samples;
+    const double len = (double) d.size();
+    const float chokeStep = 1.0f / (float) std::max (1.0, sr * 0.005);   // 5 ms
+    const double edge = sr * 0.002;                                      // 2 ms in and out, so cuts never click
+    float out = 0.0f;
+    for (auto& sv : smpVoices)
+    {
+        if (! sv.active) continue;
+        if (sv.pos >= len - 2.0) { sv.active = false; continue; }
+        const int i = (int) sv.pos;
+        const float f = (float) (sv.pos - (double) i);
+        // 4-point cubic, so pitched-down samples stay smooth
+        const float y0 = d[(size_t) std::max (0, i - 1)], y1 = d[(size_t) i], y2 = d[(size_t) (i + 1)], y3 = d[(size_t) std::min ((int) len - 1, i + 2)];
+        const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        float y = ((c3 * f + c2) * f + c1) * f + y1;
+        const double played = (sv.pos - sv.startPos) / std::max (1.0e-6, sv.rate);
+        const double left = (len - 2.0 - sv.pos) / std::max (1.0e-6, sv.rate);
+        y *= (float) std::min ({ 1.0, sv.startPos > 0.0 ? played / edge : 1.0, left / edge });   // a file's own attack is kept whole
+        if (sv.choking) { sv.fade -= chokeStep; if (sv.fade <= 0.0f) { sv.active = false; continue; } }
+        else if (sv.releasing && p.smpHold) { sv.fade *= tlRelease; if (sv.fade < 1.0e-4f) { sv.active = false; continue; } }
+        out += y * sv.gain * sv.fade;
+        sv.pos += sv.rate * (double) bendRatio;
+    }
+    if (p.smpLowCut > 0.5f)
+    {
+        if (std::abs (p.smpLowCut - smpHpHz) > 0.01f) { smpHpHz = p.smpLowCut; smpHp.set (sr, smpHpHz, 0.7071); }
+        out = smpHp.process (out, 0).hp;
+    }
+    return out;
 }
 
 //==============================================================================
@@ -357,6 +436,14 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
         const juce::SpinLock::ScopedTryLockType l (printLock);
         if (l.isLocked() && pendingPrint != printNow) printNow = pendingPrint;
     }
+    {   // a new sample waiting? (the old one stops at once, so no voice reads freed memory)
+        const juce::SpinLock::ScopedTryLockType l (sampleLock);
+        if (l.isLocked() && pendingSample != sampleNow)
+        {
+            sampleNow = pendingSample;
+            for (auto& sv : smpVoices) sv.active = false;
+        }
+    }
 
     // ---- tempo and song position
     const double tempo = std::clamp (t.bpm > 1.0 ? t.bpm : 120.0, 30.0, 300.0);
@@ -439,6 +526,11 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
         if (std::abs (xhi - bandXhi) > 0.01f) { bandXhi = xhi; bandSplit[1].set (sr * 2.0, xhi, 0.7071); }
     }
 
+    // SAMPLE: rests while PLAY PRINT is on, like the LAYER (a print already has it in)
+    const bool useSample = p.smpOn && sampleNow != nullptr && sampleNow->samples.size() >= 64 && ! (p.printOn && printNow != nullptr);
+    const bool sampleInChain = p.smpRoute == 1;
+    float smpAcc = 0.0f;
+
     auto midiIt = midi.cbegin();
     const auto midiEnd = midi.cend();
     float pkL = 0.0f, pkR = 0.0f, layerAcc = 0.0f, gritAcc = 0.0f, filtAcc = 0.0f, talkAcc = 0.0f;
@@ -462,18 +554,26 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
                 {
                     noteOn (msg.getNoteNumber(), msg.getFloatVelocity(), p, q);
                     if (lastStartWasHit) { menvT = 0.0; menvVel = msg.getFloatVelocity(); }
+                    if (lastStartWasHit && useSample) startSample (msg.getNoteNumber(), msg.getFloatVelocity(), p);
                     if (lastStartWasHit && capture == nullptr)
                     {
                         hitPos = (scopePos.load (std::memory_order_relaxed) + i) & (scopeSize - 1);
                         ++hitCount;
                     }
                 }
-                else if (msg.isNoteOff()) noteOff (msg.getNoteNumber(), p);
+                else if (msg.isNoteOff())
+                {
+                    noteOff (msg.getNoteNumber(), p);
+                    // HOLD: in MONO the sample lets go when the last held key does, in POLY with its own key
+                    if (p.poly) releaseSample (msg.getNoteNumber(), false);
+                    else if (held.empty()) releaseSample (0, true);
+                }
                 else if (msg.isPitchWheel()) bend = (float) (msg.getPitchWheelValue() - 8192) / 8192.0f;
                 else if (msg.isAllNotesOff() || msg.isAllSoundOff())
                 {
                     held.clear();
                     for (auto& v : voices) if (v.active) { v.stage = 2; v.released = true; }
+                    for (auto& sv : smpVoices) if (sv.active) sv.choking = true;
                 }
             }
             const double ph = wrap01 ((p.moveEachNote ? q - lastNoteQ : q) / rateQ);
@@ -542,7 +642,14 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             if (newest != nullptr) lastPitch = newest->noteNow + p.tuneSt + bendSm * (float) p.bendRange + moveSt
                                               + (p.printOn ? 0.0f : p.dropSt * std::exp (-(float) newest->t / std::max (0.0005f, p.dropMs * 0.001f / 3.0f)));
             pitchArr[i] = lastPitch;
-            dry[(size_t) i] = sum;
+            float smp = 0.0f;
+            if (useSample)
+            {
+                smp = renderSample (*sampleNow, p, std::exp2 (bendSm * (float) p.bendRange / 12.0f));
+                smpAcc = std::max (smpAcc, std::abs (smp));
+            }
+            smpClean[(size_t) i] = sampleInChain ? 0.0f : smp;
+            dry[(size_t) i] = sum + (sampleInChain ? smp : 0.0f);
             midDry[(size_t) i] = useLayer ? midSum * mixScale : 0.0f;
             uniDry[(size_t) i] = useUni ? uniSum * mixScale : 0.0f;
             sideDry[(size_t) i] = useUni ? sideSum * mixScale * uniSpreadNow : 0.0f;
@@ -706,6 +813,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             if (p.moveOn && chop > 0.0f)
                 y *= std::max (0.0f, 1.0f - std::min (1.0f, chop * modScale) * (1.0f - mv[(size_t) i]));
             if (p.squashOn) y = squash.process (y, sqAmt, p.squashUp, bandGain);
+            y += smpClean[(size_t) i];   // SAMPLE on CLEAN: beside the chain, into the master
             if (! std::isfinite (y)) { y = 0.0f; reset(); }
             if (capture != nullptr) capture->push_back (y);
 
@@ -760,15 +868,29 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
                 playPos = (float) (v.printPos / (double) printNow->samples.size());
         }
     envNow = e; notesDown = down; printPlayhead = playPos;
+    float smpPlay = -1.0f; bool smpActive = false;
+    juce::uint32 newestAge = 0;
+    for (auto& sv : smpVoices)
+        if (sv.active)
+        {
+            smpActive = true;
+            if (sv.age >= newestAge && sampleNow != nullptr && ! sampleNow->samples.empty())
+            { newestAge = sv.age; smpPlay = (float) (sv.pos / (double) sampleNow->samples.size()); }
+        }
+    sampleLevel = std::max (sampleLevel.load(), std::min (1.0f, smpAcc));
+    samplePlayhead = smpPlay;
+    soundingNow = smpActive || e > 0.0f;
 }
 
 //==============================================================================
-std::shared_ptr<PrintData> Engine::renderPrint (const EngineParams& p, double sampleRate, double tempo, std::shared_ptr<const PrintData> source)
+std::shared_ptr<PrintData> Engine::renderPrint (const EngineParams& p, double sampleRate, double tempo, std::shared_ptr<const PrintData> source,
+                                                std::shared_ptr<const SampleData> sample)
 {
     auto e = std::make_unique<Engine>();
     constexpr int block = 512;
     e->prepare (sampleRate, block);
     e->setPrint (source);
+    e->setSample (sample);
     EngineParams q = p;
     q.poly = false;
     tempo = std::clamp (tempo > 1.0 ? tempo : 120.0, 30.0, 300.0);

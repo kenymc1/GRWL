@@ -7,6 +7,8 @@ using namespace toxn;
 static juce::String formatValue (const ParamDef& d, float v)
 {
     if ((d.id == "grit_clean" || d.id == "mono_below") && v < 0.5f) return "Off";
+    if (d.id == "smp_lowcut" && v < 0.5f) return "Off";
+    if (d.unit == "note") return noteName (juce::roundToInt (v));
     if (d.id == "uni_voices") return v < 1.5f ? juce::String ("Off") : juce::String (juce::roundToInt (v)) + " voices";
     if (d.unit == "%")  return juce::String (juce::roundToInt (v)) + "%";
     if (d.unit == "dB") return (v > 0.05f ? "+" : "") + juce::String (v, 1) + " dB";
@@ -69,6 +71,7 @@ ToxnAudioProcessor::ToxnAudioProcessor()
         apvts.getParameter (d.id)->addListener (this);
     }
     for (auto& a : ccMap) a.store (-1);
+    formats.registerBasicFormats();
     refreshUserPresets();
 }
 
@@ -86,11 +89,16 @@ bool ToxnAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) con
 void ToxnAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, std::max (32, samplesPerBlock));
+    takes.prepare (sampleRate);
 }
 
 EngineParams ToxnAudioProcessor::readParams() const
 {
-    auto v = [this] (const std::string& id) { return p (id)->load(); };
+    return paramsFrom ([this] (const std::string& id) { return p (id)->load(); });
+}
+
+EngineParams ToxnAudioProcessor::paramsFrom (const std::function<float (const std::string&)>& v)
+{
     auto b = [&v] (const std::string& id) { return v (id) > 0.5f; };
     auto i = [&v] (const std::string& id) { return (int) std::lround (v (id)); };
     EngineParams e;
@@ -147,6 +155,9 @@ EngineParams ToxnAudioProcessor::readParams() const
     e.noiseLevel = v ("noise_level") * 0.01f; e.noiseColor = v ("noise_color") * 0.01f;
     e.mangle = v ("mangle") * 0.01f; e.monoBelow = v ("mono_below"); e.width = v ("width") * 0.01f;
     e.clip = i ("clip"); e.outDb = v ("out_gain");
+    e.smpOn = b ("smp_on"); e.smpLevelDb = v ("smp_level"); e.smpRoute = i ("smp_route");
+    e.smpFollow = i ("smp_keys") == 0; e.smpRoot = i ("smp_root"); e.smpTune = v ("smp_tune");
+    e.smpHold = i ("smp_mode") == 1; e.smpStart = v ("smp_start") * 0.01f; e.smpLowCut = v ("smp_lowcut");
     return e;
 }
 
@@ -166,7 +177,11 @@ void ToxnAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
     handleMidiLearn (midi);
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
+    int hitAt = -1, hitNote = 36;
+    for (const auto meta : midi)
+        if (meta.getMessage().isNoteOn()) { hitAt = meta.samplePosition; hitNote = meta.getMessage().getNoteNumber(); break; }
     engine.process (buffer, midi, readParams(), t);
+    takes.process (buffer, hitAt, hitNote, engine.soundingNow.load());   // for DRAG OUT
 }
 
 //==============================================================================
@@ -394,6 +409,7 @@ juce::String ToxnAudioProcessor::getPresetTag() const
 {
     const int i = getPresetIndex();
     if (i >= 0) return presets[(size_t) i].tag;
+    if (getPresetName().startsWith ("RANDOM")) return "RANDOM";
     return getPresetName().startsWith ("ROLL") ? "ROLLED" : "EDITED";
 }
 
@@ -410,6 +426,13 @@ void ToxnAudioProcessor::loadPreset (int index)
         std::vector<std::pair<std::string, float>> vals;
         for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
             vals.emplace_back (e->getStringAttribute ("id").toStdString(), (float) e->getDoubleAttribute ("value"));
+        // your preset remembers which file its SAMPLE was: load it again if it isn't the one loaded now
+        if (auto* se = xml->getChildByName ("SAMPLE"))
+        {
+            const juce::File f (se->getStringAttribute ("path"));
+            const auto cur = getSample();
+            if (f.existsAsFile() && (cur == nullptr || cur->path != f.getFullPathName())) loadSampleFile (f);
+        }
         applyPresetValues (vals);
     }
     apvts.state.setProperty ("presetName", pr.name, nullptr);
@@ -442,6 +465,12 @@ juce::String ToxnAudioProcessor::saveUserPreset (const juce::String& rawName)
         auto* e = xml.createNewChildElement ("PARAM");
         e->setAttribute ("id", juce::String (d.id));
         e->setAttribute ("value", (double) p (d.id)->load());
+    }
+    if (auto sd = getSample(); sd != nullptr && sd->path.isNotEmpty())
+    {
+        auto* se = xml.createNewChildElement ("SAMPLE");
+        se->setAttribute ("path", sd->path);
+        se->setAttribute ("name", sd->name);
     }
     const auto file = folder.getChildFile (juce::File::createLegalFileName (name) + ".toxnpreset");
     if (! xml.writeTo (file)) return "Couldn't write " + file.getFullPathName();
@@ -552,7 +581,7 @@ void ToxnAudioProcessor::setPrint (std::shared_ptr<const PrintData> pd)
 void ToxnAudioProcessor::printSound()
 {
     const double rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-    auto pd = Engine::renderPrint (readParams(), rate, (double) engine.bpm.load(), engine.getPrint());
+    auto pd = Engine::renderPrint (readParams(), rate, (double) engine.bpm.load(), engine.getPrint(), engine.getSample());
     setPrint (pd);
     if (p ("print_on")->load() < 0.5f) setParamPlain ("print_on", 1.0f);
 }
@@ -580,6 +609,21 @@ void ToxnAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         pt.setProperty ("layers", pd->layers, nullptr);
         pt.setProperty ("data", mb.toBase64Encoding(), nullptr);
         state.appendChild (pt, nullptr);
+    }
+    state.removeChild (state.getChildWithName ("SAMPLE"), nullptr);
+    if (auto sd = engine.getSample(); sd != nullptr && ! sd->samples.empty())
+    {
+        // your SAMPLE is kept inside the session too (16-bit), so the Live set still has it on another computer
+        juce::MemoryBlock mb (sd->samples.size() * sizeof (juce::int16));
+        auto* d = static_cast<juce::int16*> (mb.getData());
+        for (size_t i = 0; i < sd->samples.size(); ++i)
+            d[i] = juce::ByteOrder::swapIfBigEndian ((juce::int16) juce::jlimit (-32767, 32767, juce::roundToInt (sd->samples[i] * 32767.0f)));
+        juce::ValueTree st ("SAMPLE");
+        st.setProperty ("rate", sd->sampleRate, nullptr);
+        st.setProperty ("name", sd->name, nullptr);
+        st.setProperty ("path", sd->path, nullptr);
+        st.setProperty ("data", mb.toBase64Encoding(), nullptr);
+        state.appendChild (st, nullptr);
     }
     state.removeChild (state.getChildWithName ("MIDIMAP"), nullptr);
     state.appendChild (midiMapTree(), nullptr);   // your MIDI learn travels with the Live set
@@ -609,13 +653,350 @@ void ToxnAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
                 }
                 tree.removeChild (pt, nullptr);
             }
+            auto st = tree.getChildWithName ("SAMPLE");
+            std::shared_ptr<SampleData> sd;
+            if (st.isValid())
+            {
+                juce::MemoryBlock mb;
+                if (mb.fromBase64Encoding (st.getProperty ("data").toString()) && mb.getSize() >= 2)
+                {
+                    sd = std::make_shared<SampleData>();
+                    sd->sampleRate = (double) st.getProperty ("rate", 44100.0);
+                    sd->name = st.getProperty ("name").toString();
+                    sd->path = st.getProperty ("path").toString();
+                    const auto* d = static_cast<const juce::int16*> (mb.getData());
+                    sd->samples.resize (mb.getSize() / sizeof (juce::int16));
+                    for (size_t i = 0; i < sd->samples.size(); ++i)
+                        sd->samples[i] = (float) juce::ByteOrder::swapIfBigEndian (d[i]) / 32767.0f;
+                }
+                tree.removeChild (st, nullptr);
+            }
             const auto map = tree.getChildWithName ("MIDIMAP");
             loadMidiMap (map);
             if (map.isValid()) tree.removeChild (map, nullptr);
             apvts.replaceState (tree);
             setPrint (pd);
+            setSampleData (sd);
             undoStack.clear(); redoStack.clear();
         }
+}
+
+//==============================================================================
+// SAMPLE: your own sound, played with each note
+void ToxnAudioProcessor::setSampleData (std::shared_ptr<const SampleData> sd)
+{
+    sampleKeep[1] = sampleKeep[0];
+    sampleKeep[0] = engine.getSample();
+    engine.setSample (std::move (sd));
+}
+
+juce::String ToxnAudioProcessor::loadSampleFile (const juce::File& f)
+{
+    if (! f.existsAsFile()) return "Couldn't find " + f.getFullPathName();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (f));
+    if (reader == nullptr) return f.getFileName() + " isn't a sound file TOXN can read. Try WAV, AIFF, FLAC, OGG or MP3.";
+    if (reader->sampleRate < 8000.0 || reader->lengthInSamples < 64) return f.getFileName() + " is too short to play.";
+    const auto len = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (reader->sampleRate * maxSampleSeconds));
+    const int ch = (int) juce::jlimit (1u, 2u, reader->numChannels);
+    juce::AudioBuffer<float> buf (ch, len);
+    if (! reader->read (&buf, 0, len, 0, true, ch > 1)) return "Couldn't read " + f.getFileName();
+    auto sd = std::make_shared<SampleData>();
+    sd->sampleRate = reader->sampleRate;
+    sd->name = f.getFileNameWithoutExtension();
+    sd->path = f.getFullPathName();
+    sd->samples.resize ((size_t) len);
+    for (int i = 0; i < len; ++i)
+    {
+        float x = buf.getSample (0, i);
+        if (ch > 1) x = 0.5f * (x + buf.getSample (1, i));   // the layer is mono, like the 808
+        sd->samples[(size_t) i] = std::isfinite (x) ? juce::jlimit (-1.0f, 1.0f, x) : 0.0f;
+    }
+    setSampleData (sd);
+    if (p ("smp_on")->load() < 0.5f) setParamPlain ("smp_on", 1.0f);
+    return {};
+}
+
+void ToxnAudioProcessor::clearSample()
+{
+    setSampleData (nullptr);
+    if (p ("smp_on")->load() > 0.5f) setParamPlain ("smp_on", 0.0f);
+}
+
+//==============================================================================
+// DRAG OUT: what you last played, written as a WAV for the DAW
+juce::File ToxnAudioProcessor::bounceFolder()
+{
+    auto music = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+    if (! music.isDirectory()) music = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    return music.getChildFile ("McEastlandAudio").getChildFile ("TOXN Bounces");
+}
+
+juce::File ToxnAudioProcessor::writeTake (juce::String& error)
+{
+    auto take = takes.copyTake();
+    if (take.audio.getNumSamples() < 16 || take.sampleRate <= 0.0) { error = "Play a note first, then drag."; return {}; }
+    const auto folder = bounceFolder();
+    if (! folder.createDirectory()) { error = "Couldn't make the folder " + folder.getFullPathName(); return {}; }
+    auto name = getPresetName().trim();
+    if (name.isEmpty()) name = "Init";
+    const juce::String base = juce::File::createLegalFileName ("TOXN " + name + " " + juce::String (noteName (take.note)));
+    auto file = folder.getNonexistentChildFile (base, ".wav", false);
+    std::unique_ptr<juce::OutputStream> out (file.createOutputStream().release());
+    if (out == nullptr) { error = "Couldn't write " + file.getFullPathName(); return {}; }
+    juce::WavAudioFormat wav;
+    auto w = wav.createWriterFor (out, juce::AudioFormatWriterOptions{}.withSampleRate (take.sampleRate)
+                                                                      .withNumChannels (2).withBitsPerSample (24));
+    if (w == nullptr) { file.deleteFile(); error = "Couldn't write a WAV at this sample rate."; return {}; }
+    if (! w->writeFromAudioSampleBuffer (take.audio, 0, take.audio.getNumSamples())) { error = "Couldn't write " + file.getFullPathName(); return {}; }
+    w.reset();
+    return file;
+}
+
+//==============================================================================
+// RANDOM: a fresh patch from scratch. Everything is picked inside ranges that keep it musical, then a short note
+// is rendered off-screen: near silence or plain noise is thrown away and another is rolled.
+namespace
+{
+/** How noise-like a sound is, 0 (pure tone) to 1 (white noise), over 100 Hz to 10 kHz. */
+float flatness (const std::vector<float>& x, double sr)
+{
+    constexpr int order = 11, n = 1 << order;
+    if ((int) x.size() < n + (int) (sr * 0.02)) return 1.0f;
+    juce::dsp::FFT fft (order);
+    std::vector<float> buf ((size_t) n * 2);
+    double sumLog = 0.0, sum = 0.0; int bins = 0;
+    const int lo = (int) (100.0 * n / sr), hi = std::min (n / 2 - 1, (int) (10000.0 * n / sr));
+    for (int start = (int) (sr * 0.02); start + n <= (int) x.size(); start += n)
+    {
+        for (int i = 0; i < n; ++i) buf[(size_t) i] = x[(size_t) (start + i)] * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) n));
+        std::fill (buf.begin() + n, buf.end(), 0.0f);
+        fft.performFrequencyOnlyForwardTransform (buf.data());
+        for (int k = lo; k <= hi; ++k)
+        {
+            const double pw = (double) buf[(size_t) k] * buf[(size_t) k] + 1.0e-12;
+            sumLog += std::log (pw); sum += pw; ++bins;
+        }
+    }
+    if (bins == 0) return 1.0f;
+    return (float) (std::exp (sumLog / bins) / (sum / bins));
+}
+} // namespace
+
+void ToxnAudioProcessor::randomPatch (int kind)
+{
+    const auto before = captureValues();
+    const auto beforeName = getPresetName();
+    const auto& defs = paramDefs();
+
+    auto build = [&] (Values& v)
+    {
+        auto at = [&] (const std::string& id) -> float& { return v[(size_t) paramIndex (id)]; };
+        auto set = [&] (const std::string& id, float x) { const auto* d = findDef (id); if (d != nullptr) at (id) = juce::jlimit (d->min, d->max, x); };
+        auto rnd = [&] (float a, float b) { return a + (b - a) * random.nextFloat(); };
+        auto chance = [&] (float pr) { return random.nextFloat() < pr; };
+        auto pick = [&] (std::initializer_list<std::pair<int, float>> w)
+        {
+            float total = 0.0f; for (auto& x : w) total += x.second;
+            float r = random.nextFloat() * total;
+            for (auto& x : w) { if ((r -= x.second) <= 0.0f) return x.first; }
+            return w.begin()->first;
+        };
+        // everything that shapes the sound starts from its default, then gets rolled. What you play with stays yours:
+        // MONO/POLY, glide, bend, tune, output, PRINT and your SAMPLE.
+        static const char* const keep[] = { "voice_mode", "glide", "bend", "osc_tune", "osc_fine", "out_gain", "print_on", "print_len",
+                                            "print_loop", "mono_below", "clip" };
+        for (size_t k = 0; k < defs.size(); ++k)
+        {
+            const auto& id = defs[k].id;
+            bool kept = id.rfind ("smp_", 0) == 0;
+            for (auto* x : keep) kept = kept || id == x;
+            if (! kept) v[k] = defs[k].def;
+        }
+        for (int s = 0; s < kModSources; ++s)
+            for (int dd = 0; dd < kModDests; ++dd)
+                if (auto id = modId (s, dd); ! id.empty()) set (id, 0.0f);
+
+        // ---- 808 core
+        set ("osc_wave", (float) pick ({ { 0, 4.0f }, { 1, 2.0f }, { 2, 1.0f }, { 3, 2.0f }, { 4, 2.0f } }));
+        set ("osc_shape", rnd (0, kind == 0 ? 60 : 35));
+        set ("drop_amt", chance (0.25f) ? 0.0f : rnd (5, 24));
+        set ("drop_time", rnd (35, 160));
+        set ("click", rnd (0, 45));
+        set ("sub_level", kind == 0 ? rnd (10, 45) : (chance (0.4f) ? rnd (5, 30) : 0.0f));
+        set ("sub_oct", chance (0.2f) ? 1.0f : 0.0f);
+        set ("amp_attack", rnd (0, 4));
+        set ("amp_release", rnd (60, 300));
+        if (kind == 0 && chance (0.55f)) { set ("amp_mode", 1.0f); set ("amp_decay", rnd (1500, 4000)); }
+        else { set ("amp_mode", 0.0f); set ("amp_decay", rnd (kind == 0 ? 900.0f : 500.0f, 3200)); }
+
+        if (kind == 1)
+        {
+            // a clean 808: now and then a little tube warmth, nothing else
+            if (chance (0.35f))
+            {
+                set ("grit_on", 1.0f); set ("grit_order", 0.0f);
+                set (stageId (0, "type"), 1.0f); set (stageId (0, "drive"), rnd (15, 45)); set (stageId (0, "mix"), rnd (50, 100));
+                set (stageId (1, "type"), 0.0f); set (stageId (2, "type"), 0.0f);
+                set ("grit_clean", rnd (60, 120));
+            }
+            set ("mangle", 50.0f); set ("growl", 0.0f); set ("width", rnd (0, 20));
+            return;
+        }
+
+        // ---- LAYER: the FM growl the mangler chews on
+        if (chance (0.85f))
+        {
+            set ("mid_on", 1.0f);
+            set ("mid_level", rnd (60, 95)); set ("mid_ratio", (float) pick ({ { 0, 4.0f }, { 1, 2.0f }, { 2, 1.5f }, { 3, 2.0f } }));
+            set ("mid_fm", rnd (15, 55)); set ("mid_fb", rnd (5, 45));
+            if (chance (0.4f)) { set ("uni_voices", (float) (3 + random.nextInt (3))); set ("uni_detune", rnd (8, 35)); set ("uni_spread", rnd (30, 75)); }
+            if (chance (0.2f)) { set ("noise_level", rnd (5, 22)); set ("noise_color", rnd (25, 80)); }
+        }
+
+        // ---- GRIT
+        set ("grit_on", 1.0f);
+        set ("grit_clean", rnd (70, 150));
+        const int order = pick ({ { 0, 5.0f }, { 2, 3.0f }, { 1, 2.0f } });
+        set ("grit_order", (float) order);
+        // types: 1 tube, 2 hard clip, 3 wavefolder, 4 bitcrush, 5 rectify, 6 asym, 7 fuzz
+        for (int k = 0; k < kNumStages; ++k)
+        {
+            int type;
+            if (order == 2)
+                type = k == 0 ? pick ({ { 1, 3.0f }, { 6, 2.0f }, { 0, 1.0f } })
+                     : k == 1 ? pick ({ { 3, 3.0f }, { 7, 3.0f }, { 2, 2.0f }, { 6, 1.0f } })
+                              : pick ({ { 2, 2.0f }, { 4, 1.0f }, { 5, 1.0f }, { 0, 2.0f } });
+            else
+                type = k == 0 ? pick ({ { 3, 3.0f }, { 7, 2.0f }, { 1, 2.0f }, { 6, 1.0f } })
+                     : pick ({ { 0, 3.0f }, { 1, 2.0f }, { 2, 2.0f }, { 3, 1.0f }, { 7, 1.0f }, { 5, 1.0f }, { 4, 0.6f } });
+            set (stageId (k, "type"), (float) type);
+            set (stageId (k, "drive"), type == 4 ? rnd (15, 40) : rnd (25, 70));
+            set (stageId (k, "tone"), rnd (-30, 35));
+            set (stageId (k, "bias"), chance (0.4f) ? rnd (-35, 35) : 0.0f);
+            set (stageId (k, "mix"), rnd (60, 100));
+        }
+
+        // ---- FILTER
+        const bool filt = chance (0.55f);
+        if (filt)
+        {
+            set ("filt_on", 1.0f);
+            set ("filt_type", (float) pick ({ { 0, 4.0f }, { 1, 3.0f }, { 3, 1.0f }, { 2, 0.5f } }));
+            set ("filt_cutoff", std::exp2 (rnd (std::log2 (500.0f), std::log2 (3500.0f))));
+            set ("filt_reso", rnd (20, 65)); set ("filt_drive", rnd (10, 50)); set ("filt_key", rnd (30, 80));
+        }
+
+        // ---- TALK
+        const bool talk = chance (0.75f);
+        if (talk)
+        {
+            set ("talk_on", 1.0f);
+            set ("talk_mode", (float) pick ({ { 0, 3.0f }, { 2, 2.0f }, { 1, 1.0f } }));
+            set ("talk_vowel", rnd (0, 100)); set ("talk_size", rnd (-4, 4)); set ("talk_reso", rnd (40, 80));
+            set ("comb_tune", (float) pick ({ { 12, 3.0f }, { 7, 1.0f }, { 19, 1.0f }, { 24, 1.0f }, { -12, 0.5f } }));
+            set ("comb_fb", rnd (35, 80)); set ("talk_mix", rnd (60, 100));
+            set ("post_drive", rnd (15, 50));
+        }
+
+        // ---- MOVE: a drawn wobble in time with the track, and where it goes
+        set ("move_on", 1.0f);
+        set ("move_rate", (float) pick ({ { 2, 3.0f }, { 3, 3.0f }, { 6, 2.0f }, { 1, 1.0f }, { 5, 1.0f }, { 4, 1.0f } }));
+        const int lines = pick ({ { 0, 5.0f }, { 1, 2.0f }, { 2, 2.0f } });
+        set ("move_shape", (float) lines);
+        set ("move_retrig", chance (0.3f) ? 1.0f : 0.0f);
+        auto shape = [&] (int which, int i) -> float
+        {
+            const float x = (float) i / (float) kMovePoints;
+            switch (which)
+            {
+                case 0: return 50.0f - 50.0f * std::cos (juce::MathConstants<float>::twoPi * x);          // one wub
+                case 1: return 50.0f - 50.0f * std::cos (juce::MathConstants<float>::twoPi * x * 2.0f);   // two
+                case 2: return 50.0f - 50.0f * std::cos (juce::MathConstants<float>::twoPi * x * 4.0f);   // a trill
+                case 3: return 100.0f * (1.0f - std::fmod (x * 2.0f, 1.0f));                               // falling saws
+                case 4: return 100.0f * std::fmod (x * 2.0f, 1.0f);                                        // rising saws
+                case 5: return x < 0.2f ? x * 500.0f : 100.0f * std::exp (-(x - 0.2f) * 4.0f);             // a yoi: up fast, fall slow
+                default: return (float) (random.nextInt (5) * 25);                                          // steps
+            }
+        };
+        const int a = random.nextInt (7);
+        const int b = chance (0.3f) ? random.nextInt (7) : a;   // sometimes the second half does something else
+        for (int i = 0; i < kMovePoints; ++i)
+            set (pointId (i), shape (i < kMovePoints / 2 ? a : b, i));
+        if (a == 6 || b == 6) set ("move_shape", 2.0f);
+
+        // where MOVE goes: two or three places that suit what is switched on
+        std::vector<std::pair<int, float>> dests;
+        if (talk) dests.push_back ({ kDestVowel, 4.0f });
+        if (filt) dests.push_back ({ kDestFilter, 4.0f });
+        dests.push_back ({ kDestGrowl, 2.5f });
+        dests.push_back ({ kDestGrit, 2.0f });
+        if (v[(size_t) paramIndex ("mid_on")] > 0.5f) dests.push_back ({ kDestShape, 2.0f });
+        if (talk && v[(size_t) paramIndex ("talk_mode")] > 0.5f) dests.push_back ({ kDestComb, 1.0f });
+        const int nDest = 2 + (chance (0.4f) ? 1 : 0);
+        for (int k = 0; k < nDest && ! dests.empty(); ++k)
+        {
+            float total = 0.0f; for (auto& x : dests) total += x.second;
+            float r = random.nextFloat() * total; size_t idx = 0;
+            for (; idx < dests.size() - 1; ++idx) if ((r -= dests[idx].second) <= 0.0f) break;
+            const int dd = dests[idx].first;
+            dests.erase (dests.begin() + (long) idx);
+            switch (dd)
+            {
+                case kDestVowel:  set (modId (0, dd), (chance (0.8f) ? 1.0f : -1.0f) * rnd (40, 90)); break;
+                case kDestFilter: set (modId (0, dd), rnd (12, 42)); break;
+                case kDestGrowl:  set (modId (0, dd), rnd (30, 75)); break;
+                case kDestGrit:   set (modId (0, dd), rnd (20, 55)); break;
+                case kDestShape:  set (modId (0, dd), rnd (20, 55)); break;
+                case kDestComb:   set (modId (0, dd), rnd (-12, 12)); break;
+                default: break;
+            }
+        }
+        if (chance (0.25f)) set (modId (0, kDestChop), rnd (30, 80));
+        if (chance (0.35f))   // MOVE 2 adds a second, faster movement on top
+        {
+            set ("move2_rate", (float) pick ({ { 4, 2.0f }, { 3, 2.0f }, { 7, 1.0f } }));
+            set ("move2_wave", (float) random.nextInt (6));
+            set (modId (3, talk ? kDestVowel : kDestGrowl), rnd (15, 40));
+        }
+        if (chance (0.3f)) { set ("menv_decay", rnd (150, 900)); set (modId (1, filt ? kDestFilter : kDestGrowl), filt ? rnd (12, 36) : rnd (25, 60)); }
+
+        // ---- SQUASH and MASTER
+        if (chance (0.8f))
+        {
+            set ("squash_on", 1.0f);
+            set ("squash_amt", rnd (40, 80)); set ("squash_up", rnd (30, 70)); set ("squash_time", rnd (20, 60));
+            set ("squash_low", rnd (-2, 2)); set ("squash_mid", rnd (-2, 3)); set ("squash_high", rnd (-4, 2));
+        }
+        set ("growl", chance (0.5f) ? rnd (0, 45) : 0.0f);
+        set ("mangle", rnd (40, 60));
+        set ("width", rnd (20, 60));
+    };
+
+    // roll, render a short note, keep the first one that sounds like something (or the best of the tries)
+    const double rate = 48000.0;
+    Values best;
+    float bestScore = -1.0e9f;
+    for (int tryNo = 0; tryNo < 10; ++tryNo)
+    {
+        Values v = captureValues();
+        build (v);
+        auto prm = paramsFrom ([&] (const std::string& id) { return v[(size_t) paramIndex (id)]; });
+        prm.printOn = false; prm.smpOn = false; prm.printLen = 0;
+        auto pd = Engine::renderPrint (prm, rate, (double) engine.bpm.load(), nullptr, nullptr);
+        double sq = 0.0; float pk = 0.0f; bool finite = true;
+        for (auto x : pd->samples) { if (! std::isfinite (x)) { finite = false; break; } sq += (double) x * x; pk = std::max (pk, std::abs (x)); }
+        if (! finite || pd->samples.empty()) continue;
+        const float rmsDb = juce::Decibels::gainToDecibels ((float) std::sqrt (sq / (double) pd->samples.size()), -120.0f);
+        const float flat = kind == 0 ? flatness (pd->samples, rate) : 0.0f;
+        // loud enough to hear, not plain noise
+        const float score = -std::max (0.0f, -30.0f - rmsDb) - 60.0f * std::max (0.0f, flat - 0.25f);
+        if (score > bestScore) { bestScore = score; best = v; }
+        if (score >= 0.0f) break;
+    }
+    if (best.empty()) return;
+    applyValues (best, true);
+    apvts.state.setProperty ("presetName", juce::String (kind == 0 ? "RANDOM Tearout " : "RANDOM 808 ") + juce::String (++randomCount), nullptr);
+    pushUndo (before, beforeName);
 }
 
 juce::AudioProcessorEditor* ToxnAudioProcessor::createEditor() { return new ToxnAudioProcessorEditor (*this); }

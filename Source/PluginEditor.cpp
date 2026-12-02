@@ -58,6 +58,15 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     themePicker.setBounds (880, 664, 104, 24);
     keysToggle.setBounds (18, 664, 72, 24);
 
+    // the TOXN logo opens About: the version, and how to use TOXN with a MIDI controller (in the current theme's colours)
+    logoHotspot.setTooltip ("About TOXN: the version, and how to use TOXN with a MIDI controller.");
+    logoHotspot.onClick = [this] { if (about != nullptr) { about->setInfo (makeAboutInfo()); about->show(); } };
+    logoHotspot.setBounds (16, 6, 210, 72);
+    board.addAndMakeVisible (logoHotspot);
+    about = std::make_unique<mcea::AboutSplash> (makeAboutInfo());
+    about->setBounds (0, 0, designW, designH);
+    board.addChildComponent (*about);
+
     selectModule (p.getSelectedModule());
 
     setResizable (true, true);
@@ -265,9 +274,15 @@ void ToxnAudioProcessorEditor::paintBoard (juce::Graphics& g)
         g.drawFittedText (info, r.withTrimmedLeft (26.0f).withTrimmedRight (12.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
     }
 
-    // footer: the McEastlandAudio logo (style C), bottom centre, its level bars in the theme's colour
+    paintCompanyLogo (g, 500.0f, 680.0f);
+}
+
+/** The McEastlandAudio logo (style C) centred on (cx, cy), its level bars in the theme's colour. The footer and About use it. */
+void ToxnAudioProcessorEditor::paintCompanyLogo (juce::Graphics& g, float cx, float cy)
+{
+    const auto& t = lnf.theme();
     {
-        const float cx = 500.0f, cy = 680.0f, h = 9.0f;
+        const float h = 9.0f;
         const auto fb = LnF::inter (W::extraBold, h * 1.38f), fl = LnF::inter (W::light, h * 1.38f);
         const float w1 = juce::GlyphArrangement::getStringWidth (fb, "McEastland");
         const float w2 = juce::GlyphArrangement::getStringWidth (fl, "Audio");
@@ -294,6 +309,41 @@ void ToxnAudioProcessorEditor::paintBoard (juce::Graphics& g)
                 g.fillRect (xc - bw * 0.5f, cy - hh * 0.5f, bw, hh);
             }
     }
+}
+
+mcea::AboutInfo ToxnAudioProcessorEditor::makeAboutInfo()
+{
+    const auto& t = lnf.theme();
+    mcea::AboutInfo i;
+    i.name = "TOXN";
+    i.tagline = "808 bass synth + tearout engine";
+    i.version = JucePlugin_VersionString;
+    // the logo as it sits at the top left (the word and its torn wave), centred in the card
+    i.drawLogo = [this] (juce::Graphics& g, juce::Rectangle<float> box)
+    {
+        const juce::Rectangle<float> logo (20.0f, 10.0f, 200.0f, 66.0f);
+        juce::Graphics::ScopedSaveState s (g);
+        g.addTransform (juce::AffineTransform::translation (box.getCentreX() - logo.getCentreX(), box.getCentreY() - logo.getCentreY()));
+        paintLogo (g);
+    };
+    juce::StringArray eight;
+    for (size_t k = 0; k < 8 && k < paramDefs().size(); ++k) eight.add (paramDefs()[k].name);
+    i.tips = mcea::standardMidiTips ("TOXN", eight,
+        "Right-click any control and pick MIDI Learn, then turn a knob, fader or button on your controller.",
+        "Right-click a control and pick Forget MIDI to let go of its knob.",
+        "TOXN is an instrument, so set its track's MIDI From to your controller and its Monitor to In (or arm the track).");
+    auto& s = i.style;
+    s.card = col::panel; s.edge = col::edge2;
+    s.ink = col::text; s.label = col::label; s.muted = col::muted;
+    s.heading = t.acc; s.accentLo = t.lo; s.accentHi = t.hi;
+    s.font = [] (mcea::AboutWeight w, float size, float tracking)
+    {
+        const W tw = w == mcea::AboutWeight::regular ? W::regular : w == mcea::AboutWeight::medium ? W::medium
+                   : w == mcea::AboutWeight::bold ? W::bold : W::extraBold;
+        return LnF::inter (tw, size, tracking);
+    };
+    s.drawCompanyLogo = [this] (juce::Graphics& g, float cx, float cy) { paintCompanyLogo (g, cx, cy); };
+    return i;
 }
 
 //==============================================================================

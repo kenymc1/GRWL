@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(TOXN VERSION 0.2.0 LANGUAGES C CXX)
+project(TOXN VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -69,7 +69,8 @@ if(TOXN_BUILD_PLUGIN)
         Source/gui/TopDisplay.cpp
         Source/gui/Panels.cpp
         Source/gui/PresetBar.cpp
-        Source/gui/Keys.cpp)
+        Source/gui/Keys.cpp
+        Source/gui/AboutSplash.cpp)
 
     target_include_directories(TOXN PRIVATE Source)
 
@@ -108,6 +109,15 @@ if(TOXN_BUILD_TESTS)
         target_compile_definitions(ToxnHostTest PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
         target_link_libraries(ToxnHostTest PRIVATE juce::juce_audio_processors juce::juce_gui_basics
             juce::juce_recommended_config_flags)
+
+        # Opens TOXN's own window and checks the About splash: the logo opens it, Esc or a click closes it. Linux only.
+        if(NOT APPLE AND NOT WIN32)
+            juce_add_console_app(ToxnAboutTest PRODUCT_NAME "ToxnAboutTest")
+            target_sources(ToxnAboutTest PRIVATE Tests/AboutTest.cpp)
+            target_include_directories(ToxnAboutTest PRIVATE Source $<TARGET_PROPERTY:TOXN,INCLUDE_DIRECTORIES>)
+            target_compile_definitions(ToxnAboutTest PRIVATE $<TARGET_PROPERTY:TOXN,COMPILE_DEFINITIONS> ABOUT_PROCESSOR=ToxnAudioProcessor)
+            target_link_libraries(ToxnAboutTest PRIVATE TOXN ToxnFonts juce::juce_recommended_config_flags)
+        endif()
 
         # Renders a riff through the VST3 to a WAV (only when asked for: -DTOXN_BUILD_TOOLS=ON).
         if(TOXN_BUILD_TOOLS)

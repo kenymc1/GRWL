@@ -6,6 +6,7 @@
 #include "gui/Panels.h"
 #include "gui/PresetBar.h"
 #include "gui/Keys.h"
+#include "gui/AboutSplash.h"
 
 /** TOXN's window. Everything sits on a 1000 x 700 board that scales with the window. */
 class ToxnAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -52,6 +53,8 @@ private:
 
     void paintBoard (juce::Graphics&);
     void paintLogo (juce::Graphics&);
+    void paintCompanyLogo (juce::Graphics&, float cx, float cy);
+    mcea::AboutInfo makeAboutInfo();
     void timerCallback() override;
     juce::String hoverText() const;
 
@@ -71,6 +74,8 @@ private:
     ThemePicker themePicker { *this };
     toxn::ui::KeysToggle keysToggle;
     toxn::ui::KeyTray keyTray;
+    mcea::LogoHotspot logoHotspot;
+    std::unique_ptr<mcea::AboutSplash> about;
     bool keysShown = false;
 
     int selected = -1;

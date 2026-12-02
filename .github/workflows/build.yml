@@ -43,6 +43,8 @@ jobs:
         run: ./build/ToxnDspTests_artefacts/$BUILD_TYPE/ToxnDspTests
       - name: Load the VST3 like a DAW does
         run: xvfb-run -a ./build/ToxnHostTest_artefacts/$BUILD_TYPE/ToxnHostTest build/TOXN_artefacts/$BUILD_TYPE/VST3/TOXN.vst3
+      - name: The About splash opens from the logo
+        run: xvfb-run -a ./build/ToxnAboutTest_artefacts/$BUILD_TYPE/ToxnAboutTest
       - name: pluginval (third-party plugin validator by Tracktion)
         if: github.event_name == 'workflow_dispatch' && inputs.run_pluginval
         run: |

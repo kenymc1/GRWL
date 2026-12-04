@@ -738,8 +738,8 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             modFilt[(size_t) i] = md[kDestFilter]; modGrit[(size_t) i] = md[kDestGrit];
             modVowel[(size_t) i] = md[kDestVowel]; modComb[(size_t) i] = md[kDestComb];
             const float moveSt = md[kDestPitch];
-            const float shapeNow = clamp01 (p.shape + md[kDestShape]);
-            if (i == 0 && start == 0) this->shapeNow = shapeNow;
+            const float shapeLive = clamp01 (p.shape + md[kDestShape]);
+            if (i == 0 && start == 0) shapeNow = shapeLive;
 
             // TEAROUT LAYER: FM index and feedback, opened by SHAPE in the matrix and by GROWL
             // WAVETABLE: SHAPE in the matrix and GROWL sweep the position, GROWL pushes the warp
@@ -752,7 +752,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             for (auto& v : voices)
                 if (v.active)
                 {
-                    sum += renderVoice (v, p, bendSm * (float) p.bendRange, moveSt, shapeNow, midIdx, midFbNow);
+                    sum += renderVoice (v, p, bendSm * (float) p.bendRange, moveSt, shapeLive, midIdx, midFbNow);
                     midSum += v.midOut;
                     bodySum += v.bodyOut * v.env * (0.45f + 0.55f * v.vel);
                     uniSum += v.uniMid; sideSum += v.uniSide; noiseSum += v.noiseOut;

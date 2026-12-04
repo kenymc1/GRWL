@@ -162,6 +162,7 @@ static juce::AudioBuffer<float> renderCc (const EngineParams& p, const std::vect
 
 int main()
 {
+    std::setvbuf (stdout, nullptr, _IONBF, 0);   // every line shows in the log, even if a test crashes
     const double sr = 48000.0;
 
     std::printf ("808 core\n");

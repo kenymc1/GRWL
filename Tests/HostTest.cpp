@@ -89,6 +89,7 @@ static float play (juce::AudioPluginInstance& inst, double sr, int block, double
 
 int main (int argc, char** argv)
 {
+    std::setvbuf (stdout, nullptr, _IONBF, 0);   // every line shows in the log, even if a test crashes
     if (argc < 2) { std::printf ("usage: ToxnHostTest TOXN.vst3\n"); return 2; }
     juce::ScopedJuceInitialiser_GUI gui;
     juce::AudioPluginFormatManager fm;

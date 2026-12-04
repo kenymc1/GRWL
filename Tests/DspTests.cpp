@@ -22,8 +22,9 @@ template <typename F>
 static juce::AudioBuffer<float> renderF (const EngineParams& p0, const std::vector<Note>& notes, double seconds, F&& onBlock,
                                          double sr = 48000.0, int block = 512, Engine* useEngine = nullptr)
 {
-    Engine local;
-    Engine& e = useEngine != nullptr ? *useEngine : local;
+    std::unique_ptr<Engine> local;   // on the heap: an Engine is ~140 KB and Windows gives main 1 MB of stack
+    if (useEngine == nullptr) local = std::make_unique<Engine>();
+    Engine& e = useEngine != nullptr ? *useEngine : *local;
     e.prepare (sr, block);
     const int total = (int) (sr * seconds);
     juce::AudioBuffer<float> out (2, total);
@@ -136,7 +137,7 @@ static EngineParams heavy()
 static juce::AudioBuffer<float> renderCc (const EngineParams& p, const std::vector<Note>& notes, const std::vector<std::pair<double, int>>& ccs,
                                           double seconds, double sr = 48000.0, int block = 512)
 {
-    Engine e;
+    auto ep = std::make_unique<Engine>(); auto& e = *ep;
     e.prepare (sr, block);
     const int total = (int) (sr * seconds);
     juce::AudioBuffer<float> out (2, total);
@@ -299,7 +300,7 @@ int main()
     }
     {
         auto p = defaults(); p.filtOn = true; p.filtKey = 1.0f; p.filtHz = 500.0f; p.dropSt = 0.0f; p.holdNote = true;
-        Engine e1, e2;
+        auto e1p = std::make_unique<Engine>(), e2p = std::make_unique<Engine>(); auto& e1 = *e1p; auto& e2 = *e2p;
         render (p, { { 0.0, 0.5, 36 } }, 0.4, sr, 512, &e1);
         render (p, { { 0.0, 0.5, 48 } }, 0.4, sr, 512, &e2);
         const float r = e2.cutoffNow.load() / e1.cutoffNow.load();
@@ -333,7 +334,7 @@ int main()
     }
     {
         auto p = defaults(); p.holdNote = true; p.dropSt = 0.0f;
-        Engine e1, e2;
+        auto e1p = std::make_unique<Engine>(), e2p = std::make_unique<Engine>(); auto& e1 = *e1p; auto& e2 = *e2p;
         p.growl = 0.6f; auto mid = render (p, { { 0.0, 0.5, 36 } }, 0.4, sr, 512, &e1);
         CHECK (std::abs (e1.pitchNow.load() - 36.0f) < 0.01f, "GROWL at 60%% keeps the 808 in tune (MIDI %.2f)", e1.pitchNow.load());
         p.growl = 1.0f; auto top = render (p, { { 0.0, 0.5, 36 } }, 0.4, sr, 512, &e2);
@@ -487,7 +488,7 @@ int main()
         float m = 0.0f; for (float x : pd->samples) m = std::max (m, std::abs (x));
         CHECK (m > 0.1f, "the print has sound in it");
 
-        Engine e;
+        auto ep = std::make_unique<Engine>(); auto& e = *ep;   // on the heap: an Engine is ~140 KB and Windows gives main 1 MB of stack
         e.setPrint (pd);
         auto q = defaults(); q.printOn = true; q.printLoop = true;
         auto b = render (q, { { 0.0, 3.0, 48 } }, 3.0, sr, 512, &e);
@@ -496,7 +497,7 @@ int main()
         // pitch follows the note: print a clean sine and play it an octave up
         auto c = defaults(); c.dropSt = 0.0f; c.holdNote = true;
         auto sine = Engine::renderPrint (c, sr, 120.0, nullptr);
-        Engine e2; e2.setPrint (sine);
+        auto e2p = std::make_unique<Engine>(); auto& e2 = *e2p; e2.setPrint (sine);
         auto q2 = defaults(); q2.printOn = true;
         auto b2 = render (q2, { { 0.0, 1.0, 48 } }, 1.0, sr, 512, &e2);
         const float f = pitchHz (b2, sr, 0.3, 0.8);
@@ -606,7 +607,7 @@ int main()
             double ph = 0.0;
             for (int i = 0; i < 44100; ++i) { const float y = saw->read (ph, 0.0f, dt, 0.0f); mx = std::max (mx, std::abs (y)); s2 += y * y; ph += dt; if (ph >= 1.0) ph -= 1.0; }
             CHECK (mx < 1.3f && s2 > 100.0, "a saw at 4 kHz plays band-limited (peak %.2f)", mx);
-            Engine e; e.setUserWavetable (saw);
+            auto ep = std::make_unique<Engine>(); auto& e = *ep; e.setUserWavetable (saw);
             auto p = defaults(); p.midOn = true; p.midType = 1; p.wtTable = kUserTable; p.gritOn = true;
             auto b = render (p, { { 0.0, 1.0, 36 } }, 1.0, sr, 512, &e);
             auto q = p; q.wtTable = 0;

@@ -69,6 +69,15 @@ inline float oscWave (int wave, double& ph, double& ph2, double& mph, double dt,
     ph += dt; if (ph >= 1.0) ph -= 1.0;
     return osc;
 }
+/** BODY: warm harmonics locked to the oscillator's phase ph (0..1) at step dt: a tube-like 2nd, a 3rd and a soft 4th.
+    Each harmonic fades out before it would fold over the top of the spectrum. */
+inline float bodyHarmonics (double ph, double dt, float amt) noexcept
+{
+    if (amt <= 0.0f) return 0.0f;
+    const float x = kTwoPi * (float) ph;
+    auto fade = [dt] (double n) { const double f = n * dt; return f < 0.3 ? 1.0f : f > 0.45 ? 0.0f : (float) ((0.45 - f) / 0.15); };
+    return amt * (-0.55f * std::cos (2.0f * x) * fade (2.0) - 0.24f * std::sin (3.0f * x) * fade (3.0) - 0.1f * std::cos (4.0f * x) * fade (4.0));
+}
 } // namespace
 
 void Engine::prepare (double sampleRate, int maxBlockSize)
@@ -92,6 +101,8 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     widthSm.prepare (sr, 30.0f); outSm.prepare (sr, 20.0f);
     dcBlock.setCutoff (sr, 8.0);
     dry.assign (kChunk, 0.0f); low.assign (kChunk, 0.0f); high.assign (kChunk, 0.0f); mv.assign (kChunk, 0.0f);
+    keepLp.set (Biquad::Type::lowpass, sr, 320.0); bodyLp.set (Biquad::Type::lowpass, sr, 450.0);
+    keepBuf.assign (kChunk, 0.0f); bodyBuf.assign (kChunk, 0.0f);
     upBuf.assign (kChunk, 0.0f);   // the 808's pitch per sample, for the comb and the filter's key follow
     for (auto* b : { &modFilt, &modGrit, &modVowel, &modComb, &growlArr, &midDry, &uniDry, &sideDry, &noiseDry, &smpClean }) b->assign (kChunk, 0.0f);
     smpHpHz = -1.0f;
@@ -109,7 +120,7 @@ void Engine::reset()
     talk.reset(); squash.reset();
     for (auto& b : bandSplit) b.reset();
     bandXlo = bandXhi = -1.0f;
-    filt.reset();
+    filt.reset(); keepLp.reset(); bodyLp.reset();
     filtWasOn = false;
     menvT = 1.0e9; menvVel = 0.0f;
     monoSplit.reset(); widthDelay.reset(); dcBlock.reset();
@@ -349,7 +360,10 @@ float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float 
     }
     else
     {
+        const double ph0 = v.phase;
         float osc = oscWave (p.wave, v.phase, v.phase2, v.modPhase, dt, sh, dropEnv);
+        v.bodyOut = bodyHarmonics (ph0, dt, p.body);
+        osc += v.bodyOut;
 
         float sub = 0.0f;
         if (p.sub > 0.001f)
@@ -402,7 +416,8 @@ float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float 
                     const float sign = (kk & 1) ? 1.0f : -1.0f;
                     const float off = sign * (float) ((kk + 1) / 2) / (float) half;
                     const double dtk = dt * std::exp2 ((double) (off * uniDetuneNow) * 0.6 / 12.0);   // up to +/-60 cents
-                    float o = oscWave (p.wave, v.uPh[k], v.uPh2[k], v.uMph[k], dtk, sh, dropEnv) * 0.8f;
+                    const double uph0 = v.uPh[k];
+                    float o = (oscWave (p.wave, v.uPh[k], v.uPh2[k], v.uMph[k], dtk, sh, dropEnv) + bodyHarmonics (uph0, dtk, p.body)) * 0.8f;
                     if (layerToo)
                     {
                         const float m = std::sin (kTwoPi * (float) v.uMidM[k] + midFb * 1.1f * v.uMidPrev[k]);
@@ -511,6 +526,14 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
     const bool filtActive = p.filtOn && m2 > 0.0f;
     const bool growlActive = p.growl > 0.0005f || routed (kDestGrowl);
     const bool anyMod = modScale > 0.0f;
+    // BODY keeps the low mids through the parts of the chain that would scoop them out
+    const bool useKeep = p.body > 0.001f && (filtActive || talkActive || growlActive);
+    const float keepAmt = std::min (1.0f, p.body * 1.25f);
+    if (! useKeep) keepLp.reset();
+    // with the chain on, BODY also plays clean after SQUASH (with it off, the 808 itself already carries it out clean)
+    const bool useBodyClean = p.body > 0.001f && (gritActive || talkActive || (p.filtOn && m2 > 0.0f) || p.growl > 0.0005f || useLayer) && ! (p.printOn && printNow != nullptr);
+    constexpr float bodyCleanGain = 1.5f;
+    if (! useBodyClean) bodyLp.reset();
     if (filtActive && ! filtWasOn) { filt.reset(); cutSm.reset (std::log2 (p.filtHz)); }
     filtWasOn = filtActive;
     cutSm.setTarget (std::log2 (std::max (20.0f, p.filtHz)));
@@ -629,13 +652,14 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             // TEAROUT LAYER: FM index and feedback, opened by SHAPE in the matrix and by GROWL
             const float midIdx = 9.0f * clamp01 (p.midFm + md[kDestShape] + 0.55f * growl);
             const float midFbNow = clamp01 (p.midFb + 0.35f * growl);
-            float sum = 0.0f, midSum = 0.0f, uniSum = 0.0f, sideSum = 0.0f, noiseSum = 0.0f;
+            float sum = 0.0f, midSum = 0.0f, uniSum = 0.0f, sideSum = 0.0f, noiseSum = 0.0f, bodySum = 0.0f;
             const Voice* newest = nullptr;
             for (auto& v : voices)
                 if (v.active)
                 {
                     sum += renderVoice (v, p, bendSm * (float) p.bendRange, moveSt, shapeNow, midIdx, midFbNow);
                     midSum += v.midOut;
+                    bodySum += v.bodyOut * v.env * (0.45f + 0.55f * v.vel);
                     uniSum += v.uniMid; sideSum += v.uniSide; noiseSum += v.noiseOut;
                     if (v.active && (newest == nullptr || v.age > newest->age)) newest = &v;
                 }
@@ -655,6 +679,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             sideDry[(size_t) i] = useUni ? sideSum * mixScale * uniSpreadNow : 0.0f;
             noiseDry[(size_t) i] = useNoise ? noiseSum * mixScale : 0.0f;
             layerAcc = std::max (layerAcc, std::abs (midDry[(size_t) i]));
+            bodyBuf[(size_t) i] = useBodyClean ? bodyLp.process (bodySum * 0.8f * bodyCleanGain) : 0.0f;
         }
 
         // ---- clean low end split
@@ -739,6 +764,10 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             os->processSamplesDown (block);
         }
 
+        // ---- BODY: hold on to the low mids (up to about 320 Hz) as GRIT left them, to add back after the mouths and the filter
+        if (useKeep)
+            for (int i = 0; i < len; ++i) keepBuf[(size_t) i] = keepLp.process (high[(size_t) i]);
+
         // ---- FILTER: drive into a resonant low-pass, band-pass, high-pass or notch, with key follow and the matrix on the cutoff
         if (filtActive)
         {
@@ -804,6 +833,8 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
                 high[(size_t) i] = std::tanh (high[(size_t) i] * G) * comp;
         }
         lastGrowl = growlArr[(size_t) (len - 1)];
+        if (useKeep)
+            for (int i = 0; i < len; ++i) high[(size_t) i] += keepBuf[(size_t) i] * keepAmt;
 
         // ---- back together, MOVE's volume chop, SQUASH, master
         for (int i = 0; i < len; ++i)
@@ -813,6 +844,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             if (p.moveOn && chop > 0.0f)
                 y *= std::max (0.0f, 1.0f - std::min (1.0f, chop * modScale) * (1.0f - mv[(size_t) i]));
             if (p.squashOn) y = squash.process (y, sqAmt, p.squashUp, bandGain);
+            y += bodyBuf[(size_t) i];   // BODY: clean low mids beside the chain, so the growl never goes hollow
             y += smpClean[(size_t) i];   // SAMPLE on CLEAN: beside the chain, into the master
             if (! std::isfinite (y)) { y = 0.0f; reset(); }
             if (capture != nullptr) capture->push_back (y);

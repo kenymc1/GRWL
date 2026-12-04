@@ -243,6 +243,11 @@ inline const std::vector<ParamDef>& paramDefs()
         F ("smp_start", "Sample Start", 0, 90, 0, "%", "Where in the file the sample starts, to skip a silent or soft beginning.");
         F ("smp_lowcut", "Sample Low Cut", 0, 400, 0, "Hz", "Cuts your sample's lows below this, so it doesn't fight the 808's sub. All the way down is off.", 120);
 
+        // ---- 0.4: added at the end and off by default, so older sets and presets sound the same
+        F ("body", "Body", 0, 100, 0, "%",
+           "Fills the low mids (about 100 to 300 Hz) with warm harmonics from the 808 itself and keeps them through FILTER, TALK and GROWL, "
+           "so a growl sounds full instead of hollow. The sub stays clean.");
+
         // The eight that matter most come first, so a controller that maps the first eight parameters by itself
         // (like the Komplete Kontrol S49 in Ableton Live) puts them on its eight knobs. The order is only for hosts:
         // sessions, presets and snapshots find every parameter by its name, so moving them breaks nothing.

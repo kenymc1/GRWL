@@ -97,6 +97,7 @@ private:
         double uPh[kMaxUni] {}, uPh2[kMaxUni] {}, uMph[kMaxUni] {}, uMidC[kMaxUni] {}, uMidM[kMaxUni] {};
         float uMidPrev[kMaxUni] {};
         float uniMid = 0.0f, uniSide = 0.0f, noiseOut = 0.0f;   // this sample's extras, their stereo part, and the NOISE
+        float bodyOut = 0.0f;                                     // BODY's harmonics this sample, for the clean body after SQUASH
     };
 
     void noteOn (int note, float vel, const EngineParams& p, double ppqNow);
@@ -132,6 +133,9 @@ private:
     Smoother cutSm;                   // FILTER cutoff, as log2 Hz
     bool filtWasOn = false;
     Talk growlTalk;                   // GROWL: its own mouth, opening U > O > A
+    LR4 keepLp;                       // BODY: the low mids after GRIT, added back after FILTER, TALK and GROWL
+    LR4 bodyLp;                       // BODY: the clean body that plays after SQUASH, kept below about 450 Hz
+    std::vector<float> keepBuf, bodyBuf;
 
     Squash squash;
     Smoother moveSm, move2Sm;

@@ -21,6 +21,10 @@ struct EngineParams
     float attackMs = 0.0f, decayMs = 1400.0f, releaseMs = 120.0f;
     float click = 0.25f, sub = 0.0f;
     bool subDown = false;
+    /** BODY (0.4): warm 2nd, 3rd and 4th harmonics locked to the 808's own phase. They feed the mangler (so the grit gets
+        even harmonics to chew on) and, when the chain is on, also play clean after SQUASH, so 100-300 Hz is always full.
+        The low mids after GRIT are also kept through FILTER, TALK and GROWL. 0 = off, as before 0.4. */
+    float body = 0.0f;
 
     // GRIT
     bool gritOn = false;

@@ -111,6 +111,7 @@ EngineParams ToxnAudioProcessor::paramsFrom (const std::function<float (const st
     e.holdNote = i ("amp_mode") == 1;
     e.attackMs = v ("amp_attack"); e.decayMs = v ("amp_decay"); e.releaseMs = v ("amp_release");
     e.click = v ("click") * 0.01f; e.sub = v ("sub_level") * 0.01f; e.subDown = i ("sub_oct") == 1;
+    e.body = v ("body") * 0.01f;
 
     e.gritOn = b ("grit_on"); e.gritMode = i ("grit_order"); e.cleanHz = v ("grit_clean");
     e.gritXlo = v ("grit_xlo"); e.gritXhi = v ("grit_xhi");

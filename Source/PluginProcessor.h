@@ -5,6 +5,9 @@
 #include "ParamDefs.h"
 #include "TakeRecorder.h"
 
+juce::ValueTree wavetableTree (const toxn::Wavetable&);
+std::shared_ptr<const toxn::Wavetable> wavetableFromTree (const juce::ValueTree&);
+
 class ToxnAudioProcessor final : public juce::AudioProcessor,
                                  private juce::AudioProcessorParameter::Listener
 {
@@ -105,6 +108,31 @@ public:
     std::shared_ptr<const toxn::SampleData> getSample() const { return engine.getSample(); }
     static constexpr double maxSampleSeconds = 10.0;
 
+    // ---- WAVETABLE: your own WAV as the LAYER's table
+    /** Loads a WAV as the LAYER's wavetable (YOURS) and switches the LAYER to it. Returns an empty string, or what went wrong. */
+    juce::String loadWavetableFile (const juce::File& f);
+    std::shared_ptr<const toxn::Wavetable> getUserWavetable() const { return engine.getUserWavetable(); }
+    /** The table the LAYER plays now (a factory one, or yours), for the screen. */
+    std::shared_ptr<const toxn::Wavetable> currentWavetable() const;
+
+    // ---- MACROS: four knobs, each turning up to eight knobs you assign to it
+    struct MacroTarget { std::string id; float depth = 0.0f; int slot = -1; };
+    std::vector<MacroTarget> macroTargets (int macro) const;
+    /** Which macro drives this knob, or -1. */
+    int macroOf (const std::string& id) const;
+    /** Assigns a knob to a macro (moving it off any other). Returns false when that macro is full or the knob can't be assigned. */
+    bool assignMacro (int macro, const std::string& id, float depth = 0.5f);
+    void unassignMacro (const std::string& id);
+    /** depth is how far the macro at 100% moves the knob, as a share of the knob's full travel (-1..1). */
+    void setMacroDepth (int macro, int slot, float depth);
+    /** Goes up each time an assignment changes, so the screen can redraw. */
+    int macroSerial() const { return macroChanges.load(); }
+    juce::ValueTree macroTree() const;
+    void loadMacroTree (const juce::ValueTree&);
+    /** The assignments every factory preset (and a new TOXN) starts with. */
+    void resetMacros();
+    static bool canAssignToMacro (const std::string& id);
+
     // ---- DRAG OUT: what you last played, as a WAV
     toxn::TakeRecorder& getTakes() { return takes; }
     /** Writes the last take as a 24-bit WAV into the bounce folder and returns it (or an invalid File and the reason). */
@@ -145,6 +173,11 @@ private:
     juce::AudioFormatManager formats;
     std::shared_ptr<const toxn::SampleData> sampleKeep[2];   // so a replaced sample is never freed on the audio thread
     void setSampleData (std::shared_ptr<const toxn::SampleData> sd);
+    std::shared_ptr<const toxn::Wavetable> tableKeep[2];        // so a replaced wavetable is never freed on the audio thread
+    void setUserWavetable (std::shared_ptr<const toxn::Wavetable> wt);
+    struct MacroSlot { std::atomic<int> param { -1 }; std::atomic<float> depth { 0.0f }; };
+    std::array<std::array<MacroSlot, toxn::kMacroSlots>, toxn::kNumMacros> macros;
+    std::atomic<int> macroChanges { 0 };
     int randomCount = 0;
     std::unordered_map<std::string, std::atomic<float>*> paramMap;
     std::atomic<float>* p (const std::string& id) const { return paramMap.at (id); }

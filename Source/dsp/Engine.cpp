@@ -106,6 +106,7 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     upBuf.assign (kChunk, 0.0f);   // the 808's pitch per sample, for the comb and the filter's key follow
     for (auto* b : { &modFilt, &modGrit, &modVowel, &modComb, &growlArr, &midDry, &uniDry, &sideDry, &noiseDry, &smpClean }) b->assign (kChunk, 0.0f);
     smpHpHz = -1.0f;
+    factoryWavetables();   // built once, here, never on the audio thread
     reset();
 }
 
@@ -114,6 +115,8 @@ void Engine::reset()
     for (auto& v : voices) v = Voice();
     held.clear();
     bend = bendSm = 0.0f;
+    wheel = wheelSm = 0.0f;
+    lastNotePlayed = -1.0f;
     clean.reset(); cleanMid.reset(); growlTalk.reset();
     if (os) os->reset();
     for (auto& g : grit) g.reset();
@@ -156,6 +159,18 @@ std::shared_ptr<const SampleData> Engine::getSample() const
 {
     const juce::SpinLock::ScopedLockType l (sampleLock);
     return pendingSample;
+}
+
+void Engine::setUserWavetable (std::shared_ptr<const Wavetable> wt)
+{
+    const juce::SpinLock::ScopedLockType l (tableLock);
+    pendingTable = std::move (wt);
+}
+
+std::shared_ptr<const Wavetable> Engine::getUserWavetable() const
+{
+    const juce::SpinLock::ScopedLockType l (tableLock);
+    return pendingTable;
 }
 
 //============================================================================== SAMPLE
@@ -230,6 +245,9 @@ void Engine::startVoice (Voice& v, int note, float vel, bool legato, const Engin
     v.released = false;
     v.note = note;
     v.noteTarget = (float) note;
+    v.glideFrom = v.noteNow; v.glideT = 0.0f;
+    const float slideFrom = lastNotePlayed;
+    lastNotePlayed = (float) note;
     if (legato)
     {
         if (p.glideMs < 0.5f) v.noteNow = (float) note;
@@ -237,6 +255,11 @@ void Engine::startVoice (Voice& v, int note, float vel, bool legato, const Engin
     }
     v.vel = vel;
     v.noteNow = (float) note;
+    if (p.glideAlways && p.glideMs >= 0.5f && slideFrom >= 0.0f)   // GLIDE ALWAYS: a new hit, sliding in from the last note
+    {
+        v.noteNow = slideFrom;
+        v.glideFrom = slideFrom; v.glideT = 0.0f;
+    }
     v.t = 0.0;
     v.stage = 0;
     v.attackFrom = wasSounding ? v.env : 0.0f;
@@ -291,7 +314,12 @@ void Engine::noteOff (int note, const EngineParams& p)
         auto& v = voices[0];
         if (v.active && ! v.released && v.note == note)
         {
-            if (! held.empty()) { v.note = held.back(); v.noteTarget = (float) v.note; if (p.glideMs < 0.5f) v.noteNow = v.noteTarget; }
+            if (! held.empty())
+            {
+                v.note = held.back(); v.noteTarget = (float) v.note; lastNotePlayed = v.noteTarget;
+                v.glideFrom = v.noteNow; v.glideT = 0.0f;
+                if (p.glideMs < 0.5f) v.noteNow = v.noteTarget;
+            }
             else { v.stage = 2; v.released = true; }
         }
         return;
@@ -304,8 +332,17 @@ float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float 
 {
     if (std::abs (v.noteNow - v.noteTarget) > 0.0f)
     {
-        v.noteNow = v.noteTarget + tlGlide * (v.noteNow - v.noteTarget);
-        if (std::abs (v.noteNow - v.noteTarget) < 0.001f) v.noteNow = v.noteTarget;
+        if (p.glideCurve == 0)   // SMOOTH: rushes away, eases in
+        {
+            v.noteNow = v.noteTarget + tlGlide * (v.noteNow - v.noteTarget);
+            if (std::abs (v.noteNow - v.noteTarget) < 0.001f) v.noteNow = v.noteTarget;
+        }
+        else                     // LINEAR, or SWOOP: hangs on the old note, then dives
+        {
+            v.glideT = std::min (1.0f, v.glideT + glideStep);
+            const float g = p.glideCurve == 2 ? v.glideT * v.glideT * v.glideT : v.glideT;
+            v.noteNow = v.glideT >= 1.0f ? v.noteTarget : v.glideFrom + (v.noteTarget - v.glideFrom) * g;
+        }
     }
     const PrintData* pd = (p.printOn && printNow != nullptr && printNow->samples.size() > 64) ? printNow.get() : nullptr;
     const float tau = std::max (0.0005f, p.dropMs * 0.001f / 3.0f);
@@ -384,7 +421,15 @@ float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float 
 
         // TEAROUT LAYER: two-operator FM with feedback on the modulator (smooth growl to buzzing saw to tear)
         v.midOut = 0.0f;
-        if (p.midOn && p.midLevel > 0.001f)
+        if (p.midOn && p.midLevel > 0.001f && tableNow != nullptr)   // WAVETABLE: midIndex is the position, midFb the warp
+        {
+            static const double ratios[] = { 1.0, 2.0, 1.5, 0.5 };
+            const double r = ratios[std::clamp (p.midRatio, 0, 3)];
+            const float c = tableNow->read (v.midC, midIndex, dt * r, midFb);
+            v.midC += dt * r; if (v.midC >= 1.0) v.midC -= 1.0;
+            v.midOut = c * p.midLevel * v.env * (0.45f + 0.55f * v.vel);
+        }
+        else if (p.midOn && p.midLevel > 0.001f)
         {
             static const double ratios[] = { 1.0, 2.0, 1.5, 0.5 };
             const double r = ratios[std::clamp (p.midRatio, 0, 3)];
@@ -418,7 +463,12 @@ float Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, float 
                     const double dtk = dt * std::exp2 ((double) (off * uniDetuneNow) * 0.6 / 12.0);   // up to +/-60 cents
                     const double uph0 = v.uPh[k];
                     float o = (oscWave (p.wave, v.uPh[k], v.uPh2[k], v.uMph[k], dtk, sh, dropEnv) + bodyHarmonics (uph0, dtk, p.body)) * 0.8f;
-                    if (layerToo)
+                    if (layerToo && tableNow != nullptr)
+                    {
+                        o += tableNow->read (v.uMidC[k], midIndex, dtk * r, midFb) * p.midLevel;
+                        v.uMidC[k] += dtk * r; if (v.uMidC[k] >= 1.0) v.uMidC[k] -= 1.0;
+                    }
+                    else if (layerToo)
                     {
                         const float m = std::sin (kTwoPi * (float) v.uMidM[k] + midFb * 1.1f * v.uMidPrev[k]);
                         v.uMidPrev[k] = m;
@@ -451,6 +501,17 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
         const juce::SpinLock::ScopedTryLockType l (printLock);
         if (l.isLocked() && pendingPrint != printNow) printNow = pendingPrint;
     }
+    {   // your own wavetable waiting?
+        const juce::SpinLock::ScopedTryLockType l (tableLock);
+        if (l.isLocked() && pendingTable != userTableNow) userTableNow = pendingTable;
+    }
+    tableNow = nullptr;
+    if (p.midType == 1)
+    {
+        const auto& fac = factoryWavetables();
+        tableNow = p.wtTable >= kUserTable && userTableNow != nullptr ? userTableNow.get()
+                                                                      : fac[(size_t) std::clamp (p.wtTable, 0, kNumFactoryTables - 1)].get();
+    }
     {   // a new sample waiting? (the old one stops at once, so no voice reads freed memory)
         const juce::SpinLock::ScopedTryLockType l (sampleLock);
         if (l.isLocked() && pendingSample != sampleNow)
@@ -475,6 +536,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
     tlDecay = decayCoeff (p.decayMs, sr);
     tlRelease = decayCoeff (p.releaseMs, sr);
     tlGlide = timeToCoeff (std::max (0.5f, p.glideMs / 3.0f), sr);
+    glideStep = 1.0f / (float) std::max (1.0, (double) p.glideMs * 0.001 * sr);
     for (int k = 0; k < kNumStages; ++k) driveSm[(size_t) k].setTarget (p.gritDrive[(size_t) k] * m2);
     vowelSm.setTarget (p.vowel); sizeSm.setTarget (p.sizeSt); talkMixSm.setTarget (p.talkMix * mixScale);
     widthSm.setTarget (p.width); outSm.setTarget (dbToGain (p.outDb));
@@ -522,7 +584,18 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
     const float talkReso = clampf (p.reso + std::max (0.0f, m2 - 1.0f) * 0.35f, 0.0f, 1.0f);
 
     // mod matrix: is anything routed to a destination?
-    auto routed = [&] (int d) { if (modScale <= 0.0f) return false; for (int s = 0; s < kModSources; ++s) if (std::abs (p.mod[(size_t) s][(size_t) d]) > 1.0e-4f) return true; return false; };
+    // the WHEEL row counts only while the wheel is up, so a preset with the wheel down sounds just as it did
+    const bool wheelLive = wheel > 1.0e-4f || wheelSm > 1.0e-4f;
+    bool wheelRoutes = false;
+    for (int d = 0; d < kDestChop; ++d) wheelRoutes = wheelRoutes || std::abs (p.mod[kSrcWheel][(size_t) d]) > 1.0e-4f;
+    wheelRoutes = wheelRoutes && wheelLive;
+    auto routed = [&] (int d)
+    {
+        if (wheelRoutes && std::abs (p.mod[kSrcWheel][(size_t) d]) > 1.0e-4f) return true;
+        if (modScale <= 0.0f) return false;
+        for (int s = 0; s < kSrcWheel; ++s) if (std::abs (p.mod[(size_t) s][(size_t) d]) > 1.0e-4f) return true;
+        return false;
+    };
     const bool filtActive = p.filtOn && m2 > 0.0f;
     const bool growlActive = p.growl > 0.0005f || routed (kDestGrowl);
     const bool anyMod = modScale > 0.0f;
@@ -592,6 +665,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
                     else if (held.empty()) releaseSample (0, true);
                 }
                 else if (msg.isPitchWheel()) bend = (float) (msg.getPitchWheelValue() - 8192) / 8192.0f;
+                else if (msg.isController() && msg.getControllerNumber() == 1) wheel = (float) msg.getControllerValue() / 127.0f;
                 else if (msg.isAllNotesOff() || msg.isAllSoundOff())
                 {
                     held.clear();
@@ -628,6 +702,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             w2 = move2Sm.next();
             if (i == 0 && start == 0) { move2Phase = (float) ph2; move2Value = w2; }
             bendSm += (bend - bendSm) * 0.002f;
+            wheelSm += (wheel - wheelSm) * 0.002f;
 
             // ---- mod matrix: MOVE, MOD ENV and VELOCITY, scaled by MANGLE, all on MOVE's power
             const float envV = menvT < (double) envAtk ? (float) (menvT / envAtk)
@@ -637,11 +712,14 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             float md[kModDests] {};
             if (anyMod)
             {
-                const float src[kModSources] = { m * modScale, envV * modScale, menvVel * modScale, w2 * modScale };
-                for (int s = 0; s < kModSources; ++s)
+                const float envDepth = std::abs (p.wheelEnv) > 1.0e-6f ? std::max (0.0f, 1.0f + p.wheelEnv * wheelSm) : 1.0f;   // WHEEL > ENV
+                const float src[kSrcWheel] = { m * modScale, envV * modScale * envDepth, menvVel * modScale, w2 * modScale };
+                for (int s = 0; s < kSrcWheel; ++s)
                     if (std::abs (src[s]) > 0.0f)
                         for (int d = 0; d < kDestChop; ++d) md[d] += p.mod[(size_t) s][(size_t) d] * src[s];
             }
+            if (wheelRoutes)   // MOD WHEEL: at its own depths, MOVE on or off
+                for (int d = 0; d < kDestChop; ++d) md[d] += p.mod[kSrcWheel][(size_t) d] * wheelSm;
             const float growl = clamp01 (p.growl + md[kDestGrowl]);
             growlArr[(size_t) i] = growl;
             modFilt[(size_t) i] = md[kDestFilter]; modGrit[(size_t) i] = md[kDestGrit];
@@ -650,8 +728,11 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             const float shapeNow = clamp01 (p.shape + md[kDestShape]);
 
             // TEAROUT LAYER: FM index and feedback, opened by SHAPE in the matrix and by GROWL
-            const float midIdx = 9.0f * clamp01 (p.midFm + md[kDestShape] + 0.55f * growl);
-            const float midFbNow = clamp01 (p.midFb + 0.35f * growl);
+            // WAVETABLE: SHAPE in the matrix and GROWL sweep the position, GROWL pushes the warp
+            const float midIdx = tableNow != nullptr ? clamp01 (p.wtPos + md[kDestShape] + 0.55f * growl)
+                                                     : 9.0f * clamp01 (p.midFm + md[kDestShape] + 0.55f * growl);
+            const float midFbNow = tableNow != nullptr ? clamp01 (p.wtWarp + 0.3f * growl) : clamp01 (p.midFb + 0.35f * growl);
+            if (i == 0 && start == 0 && tableNow != nullptr) { wtPosNow = midIdx; wtWarpNow = midFbNow; }
             float sum = 0.0f, midSum = 0.0f, uniSum = 0.0f, sideSum = 0.0f, noiseSum = 0.0f, bodySum = 0.0f;
             const Voice* newest = nullptr;
             for (auto& v : voices)
@@ -888,6 +969,8 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
     talkLevel = std::max (talkLevel.load(), std::min (1.0f, talkAcc));
     filtLevel = std::max (filtLevel.load(), std::min (1.0f, filtAcc));
     modEnvNow = lastEnv; velNow = menvVel; growlNow = lastGrowl; cutoffNow = lastCut;
+    wheelNow = wheelSm;
+    if (tableNow == nullptr) { wtPosNow = p.wtPos; wtWarpNow = p.wtWarp; }
     for (int b = 0; b < 3; ++b) squashGr[b] = p.squashOn ? squash.grDb[b] : 0.0f;
     pitchNow = lastPitch;
     float e = 0.0f; int down = 0; float playPos = -1.0f;
@@ -916,13 +999,14 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
 
 //==============================================================================
 std::shared_ptr<PrintData> Engine::renderPrint (const EngineParams& p, double sampleRate, double tempo, std::shared_ptr<const PrintData> source,
-                                                std::shared_ptr<const SampleData> sample)
+                                                std::shared_ptr<const SampleData> sample, std::shared_ptr<const Wavetable> userTable)
 {
     auto e = std::make_unique<Engine>();
     constexpr int block = 512;
     e->prepare (sampleRate, block);
     e->setPrint (source);
     e->setSample (sample);
+    e->setUserWavetable (userTable);
     EngineParams q = p;
     q.poly = false;
     tempo = std::clamp (tempo > 1.0 ? tempo : 120.0, 30.0, 300.0);

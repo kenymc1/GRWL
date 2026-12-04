@@ -10,6 +10,8 @@ struct EngineParams
     // voice
     bool poly = false;
     float glideMs = 60.0f;
+    bool glideAlways = false;     // 0.4: every new note slides from the last one, not only overlapping ones
+    int glideCurve = 0;           // 0.4: 0 smooth (as before), 1 linear, 2 swoop
     int bendRange = 12;
 
     // 808 core
@@ -60,6 +62,7 @@ struct EngineParams
         return m;
     }();
     float& moveTo (int d) { return mod[0][(size_t) d]; }
+    float wheelEnv = 0.0f;        // 0.4: how far the mod wheel turns the ENV row up (+) or down (-), -1..1
 
     // SQUASH
     bool squashOn = false;
@@ -76,6 +79,9 @@ struct EngineParams
     bool midOn = false;
     float midLevel = 0.8f, midFm = 0.4f, midFb = 0.3f, postDrive = 0.0f;   // TEAROUT LAYER
     int midRatio = 0;
+    int midType = 0;              // 0.4: 0 FM, 1 WAVETABLE
+    int wtTable = 0;              // the factory tables, then kUserTable for your own
+    float wtPos = 0.0f, wtWarp = 0.0f;
     int uniVoices = 1;            // UNISON: 1 = off
     float uniDetune = 0.25f, uniSpread = 0.5f;
     float noiseLevel = 0.0f, noiseColor = 0.5f;   // NOISE into the mangler

@@ -132,6 +132,34 @@ static EngineParams heavy()
     return p;
 }
 
+/** Like render, with mod wheel moves: (seconds, CC 1 value). */
+static juce::AudioBuffer<float> renderCc (const EngineParams& p, const std::vector<Note>& notes, const std::vector<std::pair<double, int>>& ccs,
+                                          double seconds, double sr = 48000.0, int block = 512)
+{
+    Engine e;
+    e.prepare (sr, block);
+    const int total = (int) (sr * seconds);
+    juce::AudioBuffer<float> out (2, total);
+    out.clear();
+    Transport t; t.hasHost = true; t.playing = true; t.bpm = 120.0;
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int len = std::min (block, total - pos);
+        juce::AudioBuffer<float> view (out.getArrayOfWritePointers(), 2, pos, len);
+        juce::MidiBuffer midi;
+        for (auto& [at, v] : ccs) { const int i = (int) (at * sr); if (i >= pos && i < pos + len) midi.addEvent (juce::MidiMessage::controllerEvent (1, 1, v), i - pos); }
+        for (auto& n : notes)
+        {
+            const int on = (int) (n.start * sr), off = (int) ((n.start + n.length) * sr);
+            if (on >= pos && on < pos + len) midi.addEvent (juce::MidiMessage::noteOn (1, n.note, n.vel), on - pos);
+            if (off >= pos && off < pos + len) midi.addEvent (juce::MidiMessage::noteOff (1, n.note), off - pos);
+        }
+        t.ppq = pos * t.bpm / 60.0 / sr;
+        e.process (view, midi, p, t);
+    }
+    return out;
+}
+
 int main()
 {
     const double sr = 48000.0;
@@ -475,6 +503,120 @@ int main()
 
         auto again = Engine::renderPrint (q, sr, 120.0, pd);
         CHECK (again->layers == 2, "printing over a print stacks a layer");
+    }
+
+    std::printf ("0.4: BODY\n");
+    {
+        auto p = heavy(); p.body = 0.0f;
+        auto a = render (p, { { 0.0, 1.5, 29 } }, 1.5);
+        auto q = p; q.mod[kSrcWheel][kDestGrowl] = 0.8f; q.wheelEnv = 0.5f;   // routed, but the wheel stays down
+        auto b = render (q, { { 0.0, 1.5, 29 } }, 1.5);
+        CHECK (maxDiff (a, b) == 0.0f, "with the mod wheel down, WHEEL routes change nothing (diff %.6f)", maxDiff (a, b));
+        auto c = p; c.body = 0.6f;
+        auto bb = render (c, { { 0.0, 1.5, 29 } }, 1.5);
+        CHECK (allFinite (bb) && peak (bb, sr, 0, 1.5) < 1.0f, "BODY stays finite and under 0 dB");
+        // energy around 100-300 Hz: band-pass both with the same filter
+        auto band = [&] (const juce::AudioBuffer<float>& x)
+        {
+            juce::dsp::IIR::Filter<float> f; f.coefficients = juce::dsp::IIR::Coefficients<float>::makeBandPass (sr, 175.0, 0.9);
+            double s2 = 0.0; int n = 0;
+            for (int i = 0; i < x.getNumSamples(); ++i) { const float y = f.processSample (x.getSample (0, i)); if (i > (int) (0.3 * sr)) { s2 += y * y; ++n; } }
+            return (float) std::sqrt (s2 / std::max (1, n));
+        };
+        const float before = band (a), after = band (bb);
+        CHECK (after > before * 1.2f, "BODY fills the low mids of a heavy growl (%.4f > %.4f)", after, before);
+    }
+
+    std::printf ("0.4: GLIDE\n");
+    {
+        auto p = defaults(); p.dropSt = 0.0f; p.glideMs = 300.0f; p.holdNote = true;
+        auto gap = render (p, { { 0.0, 0.4, 36 }, { 0.5, 1.0, 48 } }, 1.5);
+        const float f0 = pitchHz (gap, sr, 0.55, 0.62);
+        CHECK (f0 > 120.0f, "OVERLAP: a note after a gap starts on its own pitch (%.1f Hz)", f0);
+        auto q = p; q.glideAlways = true;
+        auto alw = render (q, { { 0.0, 0.4, 36 }, { 0.5, 1.0, 48 } }, 1.5);
+        const float f1 = pitchHz (alw, sr, 0.52, 0.58);
+        CHECK (f1 < 100.0f, "ALWAYS: a note after a gap slides in from the last note (%.1f Hz)", f1);
+        CHECK (std::abs (pitchHz (alw, sr, 1.1, 1.4) - 130.8f) < 2.0f, "ALWAYS: and lands on its own pitch");
+        auto pp = q; pp.poly = true;
+        auto poly = render (pp, { { 0.0, 0.4, 36 }, { 0.5, 1.0, 48 } }, 1.5);
+        CHECK (pitchHz (poly, sr, 0.52, 0.58) < 100.0f, "ALWAYS works in POLY too");
+
+        auto curve = [&] (int c)
+        {
+            auto r = defaults(); r.dropSt = 0.0f; r.glideMs = 600.0f; r.holdNote = true; r.glideCurve = c;
+            auto b = render (r, { { 0.0, 1.2, 48 }, { 0.5, 1.0, 60 } }, 1.5);
+            return pitchHz (b, sr, 0.78, 0.82);
+        };
+        const float smooth = curve (0), linear = curve (1), swoop = curve (2);
+        CHECK (swoop < linear && linear < smooth, "SWOOP hangs back, LINEAR is in between, SMOOTH rushes (%.0f < %.0f < %.0f Hz)", swoop, linear, smooth);
+        auto r = defaults(); r.dropSt = 0.0f; r.glideMs = 600.0f; r.holdNote = true; r.glideCurve = 1;
+        auto b = render (r, { { 0.0, 2.0, 48 }, { 0.5, 1.5, 60 } }, 2.0);
+        CHECK (std::abs (pitchHz (b, sr, 1.3, 1.6) - 261.6f) < 3.0f, "LINEAR lands on the note");
+    }
+
+    std::printf ("0.4: MOD WHEEL\n");
+    {
+        auto p = defaults(); p.dropSt = 0.0f; p.holdNote = true; p.moveOn = false;
+        p.mod[kSrcWheel][kDestPitch] = 12.0f;
+        auto b = renderCc (p, { { 0.0, 1.5, 36 } }, { { 0.5, 127 } }, 1.5);
+        CHECK (std::abs (pitchHz (b, sr, 0.2, 0.45) - 65.4f) < 1.5f, "wheel down: the note as played");
+        const float up = pitchHz (b, sr, 1.0, 1.4);
+        CHECK (std::abs (up - 130.8f) < 2.0f, "WHEEL > PITCH +12 with the wheel up: an octave higher, with MOVE off (%.1f Hz)", up);
+        auto g = heavy(); g.mod[kSrcWheel][kDestGrowl] = 1.0f; g.moveOn = false;
+        auto w0 = renderCc (g, { { 0.0, 1.5, 29 } }, {}, 1.5);
+        auto w1 = renderCc (g, { { 0.0, 1.5, 29 } }, { { 0.0, 127 } }, 1.5);
+        auto gf = g; gf.growl = 1.0f; gf.mod[kSrcWheel][kDestGrowl] = 0.0f;
+        auto w2 = renderCc (gf, { { 0.0, 1.5, 29 } }, {}, 1.5);
+        juce::AudioBuffer<float> d1 (2, w1.getNumSamples()), d0 (2, w1.getNumSamples());
+        for (int c = 0; c < 2; ++c) for (int i = 0; i < w1.getNumSamples(); ++i)
+        { d1.setSample (c, i, w1.getSample (c, i) - w2.getSample (c, i)); d0.setSample (c, i, w0.getSample (c, i) - w2.getSample (c, i)); }
+        CHECK (rms (d1, sr, 0.5, 1.4) < rms (d0, sr, 0.5, 1.4) * 0.1f, "WHEEL > GROWL 100%% with the wheel up sounds like the GROWL fader up (%.4f vs %.4f)",
+               rms (d1, sr, 0.5, 1.4), rms (d0, sr, 0.5, 1.4));
+    }
+
+    std::printf ("0.4: WAVETABLE\n");
+    {
+        const auto& tables = factoryWavetables();
+        CHECK ((int) tables.size() == kNumFactoryTables, "%d factory wavetables", (int) tables.size());
+        bool ok = true;
+        for (auto& t : tables) ok = ok && t != nullptr && t->numFrames == 32;
+        CHECK (ok, "each has 32 waves");
+        float lastB = -1.0f; bool differ = true;
+        for (int k = 0; k < kNumFactoryTables; ++k)
+        {
+            auto p = defaults(); p.midOn = true; p.midType = 1; p.wtTable = k; p.wtPos = 0.7f; p.gritOn = true;
+            auto b = render (p, { { 0.0, 0.8, 36 }, { 0.8, 0.7, 84 } }, 1.5);
+            ok = ok && allFinite (b) && rms (b, sr, 0.2, 0.7) > 0.02f && peak (b, sr, 0, 1.5) < 1.0f;
+            const float br = brightness (b, sr, 0.2, 0.7);
+            if (std::abs (br - lastB) < 1.0e-5f) differ = false;
+            lastB = br;
+        }
+        CHECK (ok, "every table plays, low and high, finite and under 0 dB");
+        CHECK (differ, "the tables sound different from each other");
+        // a sine table at a high note: band-limited, so almost nothing but the fundamental
+        {
+            std::vector<float> raw ((size_t) Wavetable::frameLen);
+            for (int i = 0; i < Wavetable::frameLen; ++i) raw[(size_t) i] = (float) (2.0 * i / Wavetable::frameLen - 1.0);   // a saw
+            auto saw = makeWavetable (raw, 1, "saw");
+            // at 4 kHz only 5 harmonics fit below 22 kHz: every sample read must stay within the band-limited wave's range
+            double s2 = 0.0; float mx = 0.0f;
+            const double dt = 4000.0 / 44100.0;
+            double ph = 0.0;
+            for (int i = 0; i < 44100; ++i) { const float y = saw->read (ph, 0.0f, dt, 0.0f); mx = std::max (mx, std::abs (y)); s2 += y * y; ph += dt; if (ph >= 1.0) ph -= 1.0; }
+            CHECK (mx < 1.3f && s2 > 100.0, "a saw at 4 kHz plays band-limited (peak %.2f)", mx);
+            Engine e; e.setUserWavetable (saw);
+            auto p = defaults(); p.midOn = true; p.midType = 1; p.wtTable = kUserTable; p.gritOn = true;
+            auto b = render (p, { { 0.0, 1.0, 36 } }, 1.0, sr, 512, &e);
+            auto q = p; q.wtTable = 0;
+            auto c = render (q, { { 0.0, 1.0, 36 } }, 1.0);
+            CHECK (allFinite (b) && maxDiff (b, c) > 0.01f, "YOURS plays your own table");
+        }
+        std::vector<float> raw;
+        std::vector<float> src (3 * Wavetable::frameLen + 100, 0.25f);
+        CHECK (wavesFromAudio (src.data(), (int) src.size(), raw) == 3, "a WAV of three 2048-sample waves loads as three");
+        std::vector<float> one (600, 0.1f);
+        CHECK (wavesFromAudio (one.data(), 600, raw) == 1 && raw.size() == (size_t) Wavetable::frameLen, "a single cycle is stretched to 2048");
     }
 
     std::printf ("\n%d checks, %d failed\n", checks, failures);

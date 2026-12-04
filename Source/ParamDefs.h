@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <unordered_map>
 
 namespace toxn
 {
@@ -18,15 +19,16 @@ inline int displaySlot (int m) { static const int s[] = { 0, 1, 3, 4, 5, 6, 7, 8
 inline int moduleAtSlot (int slot) { static const int m[] = { 0, 1, 8, 2, 3, 4, 5, 6, 7 }; return m[std::clamp (slot, 0, (int) kNumModules - 1)]; }
 
 /** The mod matrix: sources (rows) and what they can push (columns). */
-constexpr int kModSources = 4;   // MOVE, ENV, VELOCITY, MOVE 2
+constexpr int kModSources = 5;   // MOVE, ENV, VELOCITY, MOVE 2, WHEEL (0.4: the mod wheel, added last)
+constexpr int kSrcWheel = 4;     // the mod wheel's row: it works with MOVE switched off, and MANGLE doesn't scale it
 constexpr int kModDests = 8;     // PITCH, SHAPE, FILTER, GROWL, GRIT, VOWEL, COMB, CHOP
 enum ModDest { kDestPitch = 0, kDestShape, kDestFilter, kDestGrowl, kDestGrit, kDestVowel, kDestComb, kDestChop };
-inline const char* modSourceName (int s) { static const char* k[] = { "MOVE", "ENV", "VELOCITY", "MOVE 2" }; return k[s]; }
+inline const char* modSourceName (int s) { static const char* k[] = { "MOVE", "ENV", "VELOCITY", "MOVE 2", "WHEEL" }; return k[s]; }
 inline const char* modDestName (int d) { static const char* k[] = { "PITCH", "SHAPE / FM", "FILTER", "GROWL", "GRIT", "VOWEL", "COMB", "CHOP" }; return k[d]; }
 /** The parameter id for one cell of the matrix, or "" where the cell is empty (only MOVE can CHOP). */
 inline std::string modId (int s, int d)
 {
-    static const char* src[] = { "move", "env", "vel", "move2" };
+    static const char* src[] = { "move", "env", "vel", "move2", "wheel" };
     static const char* dst[] = { "pitch", "shape", "filter", "growl", "grit", "vowel", "comb", "vol" };
     if (d == 7 && s != 0) return {};
     return std::string (src[s]) + "_to_" + dst[d];
@@ -163,32 +165,31 @@ inline const std::vector<ParamDef>& paramDefs()
            "The shape of MOVE 2. RANDOM jumps to a new value every step, for stuttering, glitchy movement.");
         F ("menv_attack", "Env Attack", 0, 2000, 0, "ms", "MOD ENV: how long the envelope takes to rise at the start of each note.", 200);
         F ("menv_decay", "Env Decay", 10, 5000, 400, "ms", "MOD ENV: how long the envelope takes to fall back to zero.", 600);
-        // the mod matrix: MOVE, ENV and VELOCITY rows
+        // the mod matrix: MOVE, ENV, VELOCITY and MOVE 2 rows (the WHEEL row comes at the end, with the 0.4 additions)
+        const char* who[] = { "MOVE", "the MOD ENV", "how hard you hit the key", "MOVE 2", "your mod wheel" };
+        const char* shortName[] = { "Move", "Env", "Vel", "Move 2", "Wheel" };
+        auto modCell = [&] (int s, int dd)
         {
-            const char* who[] = { "MOVE", "the MOD ENV", "how hard you hit the key", "MOVE 2" };
-            const char* shortName[] = { "Move", "Env", "Vel", "Move 2" };
-            const float dflt[kModDests] = { 0, 0, 0, 0, 30, 70, 0, 0 };
-            for (int s = 0; s < kModSources; ++s)
-                for (int dd = 0; dd < kModDests; ++dd)
-                {
-                    const std::string id = modId (s, dd);
-                    if (id.empty()) continue;
-                    const std::string nm = std::string (shortName[s]) + " > ";
-                    const std::string by = who[s];
-                    const float df = s == 0 ? dflt[dd] : 0.0f;
-                    switch (dd)
-                    {
-                        case 0: F (id, nm + "Pitch", -24, 24, df, "st", "How far " + by + " bends the pitch, in semitones."); break;
-                        case 1: F (id, nm + "Shape", -100, 100, df, "%", "How far " + by + " moves the 808's SHAPE. On the FM wave this is the FM depth."); break;
-                        case 2: F (id, nm + "Filter", -60, 60, df, "st", "How far " + by + " sweeps the FILTER cutoff, in semitones (12 is an octave)."); break;
-                        case 3: F (id, nm + "Growl", -100, 100, df, "%", "How far " + by + " moves the GROWL fader."); break;
-                        case 4: F (id, nm + "Grit", -100, 100, df, "%", "How far " + by + " pushes the GRIT drive."); break;
-                        case 5: F (id, nm + "Vowel", -100, 100, df, "%", "How far " + by + " sweeps the TALK vowel. MOVE > VOWEL is the classic talking wobble."); break;
-                        case 6: F (id, nm + "Comb", -24, 24, df, "st", "How far " + by + " sweeps the comb's pitch, for a laser sound."); break;
-                        default: F (id, nm + "Volume", 0, 100, df, "%", "How much MOVE chops the volume, for riddim-style gaps."); break;
-                    }
-                }
-        }
+            static const float dflt[kModDests] = { 0, 0, 0, 0, 30, 70, 0, 0 };
+            const std::string id = modId (s, dd);
+            if (id.empty()) return;
+            const std::string nm = std::string (shortName[s]) + " > ";
+            const std::string by = who[s];
+            const float df = s == 0 ? dflt[dd] : 0.0f;
+            switch (dd)
+            {
+                case 0: F (id, nm + "Pitch", -24, 24, df, "st", "How far " + by + " bends the pitch, in semitones."); break;
+                case 1: F (id, nm + "Shape", -100, 100, df, "%", "How far " + by + " moves the 808's SHAPE and the LAYER (its FM, or its WAVETABLE position)."); break;
+                case 2: F (id, nm + "Filter", -60, 60, df, "st", "How far " + by + " sweeps the FILTER cutoff, in semitones (12 is an octave)."); break;
+                case 3: F (id, nm + "Growl", -100, 100, df, "%", "How far " + by + " moves the GROWL fader."); break;
+                case 4: F (id, nm + "Grit", -100, 100, df, "%", "How far " + by + " pushes the GRIT drive."); break;
+                case 5: F (id, nm + "Vowel", -100, 100, df, "%", "How far " + by + " sweeps the TALK vowel. MOVE > VOWEL is the classic talking wobble."); break;
+                case 6: F (id, nm + "Comb", -24, 24, df, "st", "How far " + by + " sweeps the comb's pitch, for a laser sound."); break;
+                default: F (id, nm + "Volume", 0, 100, df, "%", "How much MOVE chops the volume, for riddim-style gaps."); break;
+            }
+        };
+        for (int s = 0; s < kSrcWheel; ++s)
+            for (int dd = 0; dd < kModDests; ++dd) modCell (s, dd);
 
         // ---- SQUASH
         B ("squash_on", "Squash On", false, "SQUASH: heavy three-band compression that brings up the grit and the detail.");
@@ -247,6 +248,31 @@ inline const std::vector<ParamDef>& paramDefs()
         F ("body", "Body", 0, 100, 0, "%",
            "Fills the low mids (about 100 to 300 Hz) with warm harmonics from the 808 itself and keeps them through FILTER, TALK and GROWL, "
            "so a growl sounds full instead of hollow. The sub stays clean.");
+        // MOD WHEEL: a row of the matrix that works whether MOVE is on or off, at the depths you set (MANGLE doesn't scale it)
+        for (int dd = 0; dd < kModDests; ++dd) modCell (kSrcWheel, dd);
+        F ("wheel_to_env", "Wheel > Env", -100, 100, 0, "%",
+           "How far your mod wheel turns the whole ENV row of the matrix up or down. At +100% the wheel all the way up plays the ENV row "
+           "twice as hard; at -100% it fades the ENV row out.");
+        // GLIDE: when it happens and how it moves
+        C ("glide_mode", "Glide Mode", { "Overlap", "Always" }, 0,
+           "OVERLAP: the 808 only slides when notes overlap (MONO). ALWAYS: every new note slides from the last one, even with a gap "
+           "between them, and in POLY too.");
+        C ("glide_curve", "Glide Curve", { "Smooth", "Linear", "Swoop" }, 0,
+           "How the slide moves. SMOOTH rushes away and eases into the note. LINEAR moves at an even speed. "
+           "SWOOP hangs on the old note, then dives into the new one, for big dubstep slides.");
+        // LAYER: FM, or a WAVETABLE
+        C ("mid_type", "Layer Type", { "FM", "Wavetable" }, 0,
+           "FM: the classic two-operator growl. WAVETABLE: plays through a table of waves, from smooth to snarling. "
+           "MOVE, ENV, the WHEEL and GROWL sweep its POSITION.");
+        C ("wt_table", "Wavetable", { "Grind", "Vocal", "Fold", "Pulse", "Metal", "Reso Saw", "Yours" }, 0,
+           "Which table the LAYER plays. GRIND sweeps from a sine to a ripping sync. VOCAL says A E I O U. FOLD folds a sine over on itself. "
+           "PULSE narrows a square to a buzz. METAL rings. RESO SAW sweeps a resonant peak up a saw. YOURS plays a WAV you load.");
+        F ("wt_pos", "Position", 0, 100, 0, "%", "Where in the wavetable the LAYER plays, from its first wave to its last.");
+        F ("wt_warp", "Warp", 0, 100, 0, "%", "Bends each wave of the table out of shape, for a harder, nasal edge. GROWL pushes it further.");
+        // MACROS: four knobs, each moving any knobs you assign to it (right-click a knob)
+        for (int k = 1; k <= 4; ++k)
+            F ("macro" + std::to_string (k), "Macro " + std::to_string (k), 0, 100, 0, "%",
+               "MACRO " + std::to_string (k) + ": turns every knob you assigned to it at once. Right-click any knob and pick Assign to Macro.");
 
         // The eight that matter most come first, so a controller that maps the first eight parameters by itself
         // (like the Komplete Kontrol S49 in Ableton Live) puts them on its eight knobs. The order is only for hosts:
@@ -269,6 +295,23 @@ inline int paramIndex (const std::string& id)
     for (size_t i = 0; i < d.size(); ++i) if (d[i].id == id) return (int) i;
     return -1;
 }
+
+/** paramIndex without the search: a lookup table built the first time it's used (call it once off the audio thread). */
+inline int paramIndexFast (const std::string& id)
+{
+    static const std::unordered_map<std::string, int> m = []
+    {
+        std::unordered_map<std::string, int> r;
+        const auto& d = paramDefs();
+        for (size_t i = 0; i < d.size(); ++i) r[d[i].id] = (int) i;
+        return r;
+    }();
+    const auto it = m.find (id);
+    return it == m.end() ? -1 : it->second;
+}
+
+constexpr int kNumMacros = 4, kMacroSlots = 8;
+inline bool isMacroId (const std::string& id) { return id.rfind ("macro", 0) == 0; }
 
 inline const ParamDef* findDef (const std::string& id)
 {

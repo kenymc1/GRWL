@@ -71,6 +71,9 @@ ToxnAudioProcessor::ToxnAudioProcessor()
         apvts.getParameter (d.id)->addListener (this);
     }
     for (auto& a : ccMap) a.store (-1);
+    paramIndexFast ("growl");   // builds its lookup table now, not on the audio thread
+    factoryWavetables();
+    resetMacros();
     formats.registerBasicFormats();
     refreshUserPresets();
 }
@@ -94,7 +97,39 @@ void ToxnAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
 EngineParams ToxnAudioProcessor::readParams() const
 {
-    return paramsFrom ([this] (const std::string& id) { return p (id)->load(); });
+    // MACROS: each assigned knob is pushed along its travel by the macro's value times its depth
+    std::array<std::pair<int, float>, kNumMacros * kMacroSlots> offs {};
+    int nOff = 0;
+    for (int k = 0; k < kNumMacros; ++k)
+    {
+        static const char* const ids[kNumMacros] = { "macro1", "macro2", "macro3", "macro4" };
+        const float mv = p (ids[k])->load() * 0.01f;
+        if (mv <= 0.0f) continue;
+        for (auto& slot : macros[(size_t) k])
+        {
+            const int idx = slot.param.load (std::memory_order_relaxed);
+            if (idx < 0 || idx >= (int) rangedParams.size()) continue;
+            const float o = slot.depth.load (std::memory_order_relaxed) * mv;
+            int j = 0;
+            while (j < nOff && offs[(size_t) j].first != idx) ++j;
+            if (j == nOff) offs[(size_t) nOff++] = { idx, 0.0f };
+            offs[(size_t) j].second += o;
+        }
+    }
+    if (nOff == 0) return paramsFrom ([this] (const std::string& id) { return p (id)->load(); });
+    return paramsFrom ([&] (const std::string& id)
+    {
+        const float v = p (id)->load();
+        const int idx = paramIndexFast (id);
+        for (int j = 0; j < nOff; ++j)
+            if (offs[(size_t) j].first == idx)
+            {
+                auto* rp = rangedParams[(size_t) idx];
+                const float n = juce::jlimit (0.0f, 1.0f, rp->convertTo0to1 (v) + offs[(size_t) j].second);
+                return rp->convertFrom0to1 (n);
+            }
+        return v;
+    });
 }
 
 EngineParams ToxnAudioProcessor::paramsFrom (const std::function<float (const std::string&)>& v)
@@ -104,6 +139,7 @@ EngineParams ToxnAudioProcessor::paramsFrom (const std::function<float (const st
     EngineParams e;
     e.poly = i ("voice_mode") == 1;
     e.glideMs = v ("glide");
+    e.glideAlways = i ("glide_mode") == 1; e.glideCurve = i ("glide_curve");
     e.bendRange = i ("bend");
     e.wave = i ("osc_wave"); e.shape = v ("osc_shape") * 0.01f;
     e.tuneSt = (float) i ("osc_tune") + v ("osc_fine") * 0.01f;
@@ -135,6 +171,7 @@ EngineParams ToxnAudioProcessor::paramsFrom (const std::function<float (const st
     for (int k = 0; k < kMovePoints; ++k) e.points[(size_t) k] = v (pointId (k)) * 0.01f;
     e.move2Rate = i ("move2_rate"); e.move2Wave = i ("move2_wave");
     e.envAttackMs = v ("menv_attack"); e.envDecayMs = v ("menv_decay");
+    e.wheelEnv = v ("wheel_to_env") * 0.01f;
     for (int s = 0; s < kModSources; ++s)
         for (int d = 0; d < kModDests; ++d)
         {
@@ -151,6 +188,7 @@ EngineParams ToxnAudioProcessor::paramsFrom (const std::function<float (const st
 
     e.growl = v ("growl") * 0.01f;
     e.midOn = b ("mid_on"); e.midLevel = v ("mid_level") * 0.01f; e.midRatio = i ("mid_ratio"); e.midFm = v ("mid_fm") * 0.01f; e.midFb = v ("mid_fb") * 0.01f;
+    e.midType = i ("mid_type"); e.wtTable = i ("wt_table"); e.wtPos = v ("wt_pos") * 0.01f; e.wtWarp = v ("wt_warp") * 0.01f;
     e.postDrive = v ("post_drive") * 0.01f;
     e.uniVoices = i ("uni_voices"); e.uniDetune = v ("uni_detune") * 0.01f; e.uniSpread = v ("uni_spread") * 0.01f;
     e.noiseLevel = v ("noise_level") * 0.01f; e.noiseColor = v ("noise_color") * 0.01f;
@@ -421,9 +459,17 @@ void ToxnAudioProcessor::loadPreset (int index)
     const auto before = captureValues();
     const auto beforeName = getPresetName();
     if (pr.factoryIndex >= 0)
+    {
+        resetMacros();
         applyPresetValues (factoryPresets()[(size_t) pr.factoryIndex].values);
+    }
     else if (auto xml = juce::XmlDocument::parse (pr.file))
     {
+        // your macros, and your wavetable (kept inside the preset, so it travels with it)
+        if (auto* me = xml->getChildByName ("MACROS")) loadMacroTree (juce::ValueTree::fromXml (*me));
+        else resetMacros();
+        if (auto* we = xml->getChildByName ("WAVETABLE"))
+            if (auto wt = wavetableFromTree (juce::ValueTree::fromXml (*we))) setUserWavetable (wt);
         std::vector<std::pair<std::string, float>> vals;
         for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
             vals.emplace_back (e->getStringAttribute ("id").toStdString(), (float) e->getDoubleAttribute ("value"));
@@ -473,6 +519,9 @@ juce::String ToxnAudioProcessor::saveUserPreset (const juce::String& rawName)
         se->setAttribute ("path", sd->path);
         se->setAttribute ("name", sd->name);
     }
+    if (auto mx = macroTree().createXml()) xml.addChildElement (mx.release());
+    if (auto wt = engine.getUserWavetable(); wt != nullptr && (int) std::lround (p ("wt_table")->load()) == kUserTable)
+        if (auto wx = wavetableTree (*wt).createXml()) xml.addChildElement (wx.release());
     const auto file = folder.getChildFile (juce::File::createLegalFileName (name) + ".toxnpreset");
     if (! xml.writeTo (file)) return "Couldn't write " + file.getFullPathName();
     refreshUserPresets();
@@ -582,7 +631,7 @@ void ToxnAudioProcessor::setPrint (std::shared_ptr<const PrintData> pd)
 void ToxnAudioProcessor::printSound()
 {
     const double rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-    auto pd = Engine::renderPrint (readParams(), rate, (double) engine.bpm.load(), engine.getPrint(), engine.getSample());
+    auto pd = Engine::renderPrint (readParams(), rate, (double) engine.bpm.load(), engine.getPrint(), engine.getSample(), engine.getUserWavetable());
     setPrint (pd);
     if (p ("print_on")->load() < 0.5f) setParamPlain ("print_on", 1.0f);
 }
@@ -626,6 +675,10 @@ void ToxnAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         st.setProperty ("data", mb.toBase64Encoding(), nullptr);
         state.appendChild (st, nullptr);
     }
+    state.removeChild (state.getChildWithName ("WAVETABLE"), nullptr);
+    if (auto wt = engine.getUserWavetable(); wt != nullptr) state.appendChild (wavetableTree (*wt), nullptr);
+    state.removeChild (state.getChildWithName ("MACROS"), nullptr);
+    state.appendChild (macroTree(), nullptr);
     state.removeChild (state.getChildWithName ("MIDIMAP"), nullptr);
     state.appendChild (midiMapTree(), nullptr);   // your MIDI learn travels with the Live set
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
@@ -675,9 +728,16 @@ void ToxnAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
             const auto map = tree.getChildWithName ("MIDIMAP");
             loadMidiMap (map);
             if (map.isValid()) tree.removeChild (map, nullptr);
+            const auto wtt = tree.getChildWithName ("WAVETABLE");
+            auto wt = wavetableFromTree (wtt);
+            if (wtt.isValid()) tree.removeChild (wtt, nullptr);
+            const auto mt = tree.getChildWithName ("MACROS");
+            if (mt.isValid()) { loadMacroTree (mt); tree.removeChild (mt, nullptr); }
+            else resetMacros();   // a set saved before 0.4: the standard assignments (the macros sit at 0, so nothing changes)
             apvts.replaceState (tree);
             setPrint (pd);
             setSampleData (sd);
+            setUserWavetable (wt);
             undoStack.clear(); redoStack.clear();
         }
 }
@@ -1003,3 +1063,170 @@ void ToxnAudioProcessor::randomPatch (int kind)
 juce::AudioProcessorEditor* ToxnAudioProcessor::createEditor() { return new ToxnAudioProcessorEditor (*this); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ToxnAudioProcessor(); }
+
+//==============================================================================
+// WAVETABLE: your own WAV as the LAYER's table
+juce::ValueTree wavetableTree (const Wavetable& wt)
+{
+    juce::MemoryBlock mb (wt.raw.size() * sizeof (juce::int16));
+    auto* d = static_cast<juce::int16*> (mb.getData());
+    for (size_t i = 0; i < wt.raw.size(); ++i)
+        d[i] = juce::ByteOrder::swapIfBigEndian ((juce::int16) juce::jlimit (-32767, 32767, juce::roundToInt (wt.raw[i] * 32767.0f)));
+    juce::ValueTree t ("WAVETABLE");
+    t.setProperty ("name", wt.name, nullptr);
+    t.setProperty ("path", wt.path, nullptr);
+    t.setProperty ("frames", wt.numFrames, nullptr);
+    t.setProperty ("data", mb.toBase64Encoding(), nullptr);
+    return t;
+}
+
+std::shared_ptr<const Wavetable> wavetableFromTree (const juce::ValueTree& t)
+{
+    if (! t.isValid()) return nullptr;
+    juce::MemoryBlock mb;
+    const int frames = (int) t.getProperty ("frames", 0);
+    if (frames <= 0 || ! mb.fromBase64Encoding (t.getProperty ("data").toString())
+        || mb.getSize() < (size_t) frames * Wavetable::frameLen * sizeof (juce::int16)) return nullptr;
+    std::vector<float> raw ((size_t) frames * Wavetable::frameLen);
+    const auto* d = static_cast<const juce::int16*> (mb.getData());
+    for (size_t i = 0; i < raw.size(); ++i) raw[i] = (float) juce::ByteOrder::swapIfBigEndian (d[i]) / 32767.0f;
+    return makeWavetable (std::move (raw), frames, t.getProperty ("name").toString(), t.getProperty ("path").toString());
+}
+
+void ToxnAudioProcessor::setUserWavetable (std::shared_ptr<const Wavetable> wt)
+{
+    tableKeep[1] = tableKeep[0];
+    tableKeep[0] = engine.getUserWavetable();
+    engine.setUserWavetable (std::move (wt));
+}
+
+juce::String ToxnAudioProcessor::loadWavetableFile (const juce::File& f)
+{
+    if (! f.existsAsFile()) return "Couldn't find " + f.getFullPathName();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (f));
+    if (reader == nullptr) return f.getFileName() + " isn't a sound file TOXN can read. Try a WAV.";
+    const auto len = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) 256 * Wavetable::frameLen);
+    if (len < 16) return f.getFileName() + " is too short to use as a wave.";
+    const int ch = (int) juce::jlimit (1u, 2u, reader->numChannels);
+    juce::AudioBuffer<float> buf (ch, len);
+    if (! reader->read (&buf, 0, len, 0, true, ch > 1)) return "Couldn't read " + f.getFileName();
+    std::vector<float> mono ((size_t) len);
+    for (int i = 0; i < len; ++i)
+    {
+        float x = buf.getSample (0, i);
+        if (ch > 1) x = 0.5f * (x + buf.getSample (1, i));
+        mono[(size_t) i] = std::isfinite (x) ? x : 0.0f;
+    }
+    std::vector<float> raw;
+    const int frames = wavesFromAudio (mono.data(), len, raw);
+    auto wt = makeWavetable (std::move (raw), frames, f.getFileNameWithoutExtension(), f.getFullPathName());
+    if (wt == nullptr) return "Couldn't make a wavetable from " + f.getFileName();
+    setUserWavetable (wt);
+    if ((int) std::lround (p ("wt_table")->load()) != kUserTable) setParamPlain ("wt_table", (float) kUserTable);
+    if (p ("mid_type")->load() < 0.5f) setParamPlain ("mid_type", 1.0f);
+    if (p ("mid_on")->load() < 0.5f) setParamPlain ("mid_on", 1.0f);
+    return {};
+}
+
+std::shared_ptr<const Wavetable> ToxnAudioProcessor::currentWavetable() const
+{
+    const int t = (int) std::lround (p ("wt_table")->load());
+    if (t >= kUserTable)
+        if (auto u = engine.getUserWavetable()) return u;
+    return factoryWavetables()[(size_t) juce::jlimit (0, kNumFactoryTables - 1, t)];
+}
+
+//==============================================================================
+// MACROS
+bool ToxnAudioProcessor::canAssignToMacro (const std::string& id)
+{
+    const auto* d = findDef (id);
+    return d != nullptr && (d->kind == ParamDef::Float || d->kind == ParamDef::Int) && ! isMacroId (id) && id != "out_gain";
+}
+
+std::vector<ToxnAudioProcessor::MacroTarget> ToxnAudioProcessor::macroTargets (int m) const
+{
+    std::vector<MacroTarget> r;
+    if (m < 0 || m >= kNumMacros) return r;
+    const auto& defs = paramDefs();
+    for (int k = 0; k < kMacroSlots; ++k)
+    {
+        const int idx = macros[(size_t) m][(size_t) k].param.load();
+        if (idx >= 0 && idx < (int) defs.size()) r.push_back ({ defs[(size_t) idx].id, macros[(size_t) m][(size_t) k].depth.load(), k });
+    }
+    return r;
+}
+
+int ToxnAudioProcessor::macroOf (const std::string& id) const
+{
+    const int idx = paramIndexFast (id);
+    if (idx < 0) return -1;
+    for (int m = 0; m < kNumMacros; ++m)
+        for (auto& s : macros[(size_t) m]) if (s.param.load() == idx) return m;
+    return -1;
+}
+
+bool ToxnAudioProcessor::assignMacro (int m, const std::string& id, float depth)
+{
+    if (m < 0 || m >= kNumMacros || ! canAssignToMacro (id)) return false;
+    const int idx = paramIndexFast (id);
+    for (auto& s : macros[(size_t) m]) if (s.param.load() == idx) { s.depth = depth; ++macroChanges; return true; }
+    for (auto& s : macros[(size_t) m])
+        if (s.param.load() < 0)
+        {
+            unassignMacro (id);
+            s.depth = juce::jlimit (-1.0f, 1.0f, depth);
+            s.param = idx;
+            ++macroChanges;
+            return true;
+        }
+    return false;
+}
+
+void ToxnAudioProcessor::unassignMacro (const std::string& id)
+{
+    const int idx = paramIndexFast (id);
+    for (auto& mm : macros) for (auto& s : mm) if (idx >= 0 && s.param.load() == idx) { s.param = -1; s.depth = 0.0f; ++macroChanges; }
+}
+
+void ToxnAudioProcessor::setMacroDepth (int m, int slot, float depth)
+{
+    if (m < 0 || m >= kNumMacros || slot < 0 || slot >= kMacroSlots) return;
+    macros[(size_t) m][(size_t) slot].depth = juce::jlimit (-1.0f, 1.0f, depth);
+    ++macroChanges;
+}
+
+juce::ValueTree ToxnAudioProcessor::macroTree() const
+{
+    juce::ValueTree t ("MACROS");
+    for (int m = 0; m < kNumMacros; ++m)
+        for (const auto& mt : macroTargets (m))
+        {
+            juce::ValueTree a ("ASSIGN");
+            a.setProperty ("macro", m + 1, nullptr);
+            a.setProperty ("id", juce::String (mt.id), nullptr);
+            a.setProperty ("depth", mt.depth, nullptr);
+            t.appendChild (a, nullptr);
+        }
+    return t;
+}
+
+void ToxnAudioProcessor::loadMacroTree (const juce::ValueTree& t)
+{
+    for (auto& mm : macros) for (auto& s : mm) { s.param = -1; s.depth = 0.0f; }
+    for (auto a : t)
+        if (a.hasType ("ASSIGN"))
+            assignMacro ((int) a.getProperty ("macro", 0) - 1, a.getProperty ("id").toString().toStdString(), (float) a.getProperty ("depth", 0.5));
+    ++macroChanges;
+}
+
+void ToxnAudioProcessor::resetMacros()
+{
+    for (auto& mm : macros) for (auto& s : mm) { s.param = -1; s.depth = 0.0f; }
+    // 1 GROWL, 2 MANGLE, 3 TALK, 4 TONE
+    assignMacro (0, "growl", 0.7f);      assignMacro (0, "body", 0.25f);
+    assignMacro (1, "mangle", 0.4f);     assignMacro (1, "grit1_drive", 0.35f);
+    assignMacro (2, "talk_vowel", 0.8f); assignMacro (2, "comb_tune", 0.25f);
+    assignMacro (3, "filt_cutoff", 0.45f); assignMacro (3, "wt_pos", 0.7f); assignMacro (3, "mid_fm", 0.4f);
+    ++macroChanges;
+}

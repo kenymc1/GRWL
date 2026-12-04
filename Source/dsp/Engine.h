@@ -6,6 +6,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
 #include "Modules.h"
+#include "Wavetable.h"
 
 namespace toxn
 {
@@ -44,10 +45,15 @@ public:
     void setSample (std::shared_ptr<const SampleData> sd);
     std::shared_ptr<const SampleData> getSample() const;
 
+    /** Swaps in your own WAVETABLE for the LAYER (message thread). The audio thread picks it up at the start of its next block. */
+    void setUserWavetable (std::shared_ptr<const Wavetable> wt);
+    std::shared_ptr<const Wavetable> getUserWavetable() const;
+
     /** Renders one note at MIDI 36 offline through the whole chain (up to SQUASH) and returns it. Message thread. */
     static std::shared_ptr<PrintData> renderPrint (const EngineParams& p, double sampleRate, double bpm,
                                                    std::shared_ptr<const PrintData> source,
-                                                   std::shared_ptr<const SampleData> sample = nullptr);
+                                                   std::shared_ptr<const SampleData> sample = nullptr,
+                                                   std::shared_ptr<const Wavetable> userTable = nullptr);
 
     // ---- read by the screen
     static constexpr int scopeSize = 16384;
@@ -59,6 +65,9 @@ public:
     std::atomic<float> layerLevel { 0.0f }, gritLevel { 0.0f }, filtLevel { 0.0f }, talkLevel { 0.0f }, squashGr[3] {};
     std::atomic<float> modEnvNow { 0.0f };      // the MOD ENV right now, 0..1
     std::atomic<float> velNow { 0.0f };         // velocity of the last hit, 0..1
+    std::atomic<float> wheelNow { 0.0f };       // the mod wheel, 0..1
+    std::atomic<float> wtPosNow { 0.0f };       // the LAYER's WAVETABLE position with its modulation, 0..1
+    std::atomic<float> wtWarpNow { 0.0f };
     std::atomic<float> growlNow { 0.0f };       // the GROWL fader with its modulation, 0..1
     std::atomic<float> cutoffNow { 1200.0f };   // the FILTER cutoff right now, Hz
     std::atomic<float> vowelNow { 0.25f };
@@ -81,6 +90,7 @@ private:
         int note = 36;
         float vel = 1.0f;
         float noteNow = 36.0f, noteTarget = 36.0f;   // glide
+        float glideFrom = 36.0f, glideT = 1.0f;      // LINEAR and SWOOP glides: where the slide started, and how far along (0..1)
         double phase = 0.0, phase2 = 0.0, subPhase = 0.0, modPhase = 0.0;
         double t = 0.0;                              // seconds since the note started
         float env = 0.0f, attackFrom = 0.0f;
@@ -113,6 +123,9 @@ private:
     bool lastStartWasHit = false;
     float tlDecay = 0.999f, tlRelease = 0.99f, tlGlide = 0.0f;   // per-block envelope and glide coefficients
     float bend = 0.0f, bendSm = 0.0f;
+    float wheel = 0.0f, wheelSm = 0.0f;   // MOD WHEEL (CC 1), 0..1
+    float lastNotePlayed = -1.0f;         // GLIDE ALWAYS: where the next note slides from
+    float glideStep = 1.0f;               // LINEAR and SWOOP glides: progress per sample
     FastRandom rng;
     FastRandom uniRng { 0x9e3779b9u }, noiseRng { 0x2545f491u }, move2Rng { 0x6a09e667u };
     float uniDetuneNow = 0.0f, uniSpreadNow = 0.0f, noiseNow = 0.0f;   // per block
@@ -171,6 +184,9 @@ private:
     float renderSample (const SampleData& s, const EngineParams& p, float bendRatio);
     mutable juce::SpinLock sampleLock;
     std::shared_ptr<const SampleData> pendingSample, sampleNow;
+    mutable juce::SpinLock tableLock;
+    std::shared_ptr<const Wavetable> pendingTable, userTableNow;
+    const Wavetable* tableNow = nullptr;   // the LAYER's wavetable this block, or none
     std::vector<float> smpClean;
 
     // PRINT

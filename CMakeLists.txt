@@ -25,7 +25,7 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-set(TOXN_DSP_SOURCES Source/dsp/Engine.cpp)
+set(TOXN_DSP_SOURCES Source/dsp/Engine.cpp Source/dsp/Wavetable.cpp)
 
 if(TOXN_BUILD_PLUGIN)
     set(TOXN_FORMATS VST3 Standalone)

@@ -31,6 +31,17 @@ void showMidiMenu (juce::Component& from, const std::string& paramId)
     if (learning) m.addItem (3, "Cancel MIDI learn");
     else          m.addItem (1, mapped.isEmpty() ? "MIDI Learn" : "MIDI Learn again");
     if (mapped.isNotEmpty()) m.addItem (2, "Forget MIDI (" + mapped + ")");
+    if (ToxnAudioProcessor::canAssignToMacro (paramId))
+    {
+        const int now = proc->macroOf (paramId);
+        m.addSeparator();
+        for (int k = 0; k < toxn::kNumMacros; ++k)
+        {
+            const bool full = (int) proc->macroTargets (k).size() >= toxn::kMacroSlots && now != k;
+            m.addItem (10 + k, "Assign to Macro " + juce::String (k + 1), ! full, now == k);
+        }
+        if (now >= 0) m.addItem (20, "Remove from Macro " + juce::String (now + 1));
+    }
 
     juce::Component::SafePointer<juce::AudioProcessorEditor> safe (ed);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&from), [safe, proc, paramId] (int r)
@@ -39,6 +50,8 @@ void showMidiMenu (juce::Component& from, const std::string& paramId)
         if (r == 1) proc->startMidiLearn (paramId);
         else if (r == 2) proc->forgetMidi (paramId);
         else if (r == 3) proc->cancelMidiLearn();
+        else if (r >= 10 && r < 10 + toxn::kNumMacros) proc->assignMacro (r - 10, paramId);
+        else if (r == 20) proc->unassignMacro (paramId);
     });
 }
 

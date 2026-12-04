@@ -126,6 +126,12 @@ juce::String ChainTiles::subtitle (int m) const
         {
             static const char* r[] = { "1:1", "2:1", "3:2", "1:2" };
             juce::String s = juce::String ("FM ") + r[juce::jlimit (0, 3, (int) proc.getPlain ("mid_ratio"))] + " growl";
+            if (proc.getPlain ("mid_type") > 0.5f)
+            {
+                const int tb = (int) proc.getPlain ("wt_table");
+                auto u = proc.getEngine().getUserWavetable();
+                s = "Table: " + (tb == kUserTable && u != nullptr ? u->name : juce::String (def ("wt_table").choices[(size_t) tb]));
+            }
             const int uni = (int) proc.getPlain ("uni_voices");
             if (uni > 1) s << " x" << uni;
             if (proc.getPlain ("noise_level") > 0.5f) s << " + noise";
@@ -291,6 +297,16 @@ void ModuleEditor::paintBoard (juce::Graphics& g)
     paintBody (g);
 }
 
+void ModuleEditor::tick()
+{
+    double sig = (double) liveSignature() * 7919.0;
+    int i = 0;
+    for (auto* prm : proc.getParameters())
+        sig += (double) prm->getValue() * (double) (1 + (++i % 97)) * 1.000003;
+    if (std::abs (sig - lastSig) > 1.0e-6) { lastSig = sig; repaint(); }
+    update();
+}
+
 void ModuleEditor::card (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& badge, const juce::String& title, bool on)
 {
     const auto& t = themeOf (*this);
@@ -340,10 +356,14 @@ public:
           subOct (p.apvts, "sub_oct", { "SAME", "-1 OCT" }),
           shape (p.apvts, "osc_shape"), decay (p.apvts, "amp_decay"), drop (p.apvts, "drop_amt"),
           tune (p.apvts, "osc_tune"), fine (p.apvts, "osc_fine"), attack (p.apvts, "amp_attack"), release (p.apvts, "amp_release"),
-          time (p.apvts, "drop_time", "TIME"), click (p.apvts, "click"), sub (p.apvts, "sub_level")
+          time (p.apvts, "drop_time", "TIME"), click (p.apvts, "click"), sub (p.apvts, "sub_level"), body (p.apvts, "body", "BODY"),
+          glideMode (p.apvts, "glide_mode", { "OVERLAP", "ALWAYS" }), glideCurve (p.apvts, "glide_curve")
     {
         blurb = "The bass itself, before any mangling. Shape its tone, how long it rings and how hard it punches.";
-        for (auto* c : { &lengthMode, &subOct }) { c->setFontSize (7.5f); c->gap = 3; }
+        for (auto* c : { &lengthMode, &subOct, &glideMode }) { c->setFontSize (7.5f); c->gap = 3; }
+        glideMode.setFontSize (6.8f);
+        glideCurve.setTooltip (def ("glide_curve").tip);
+        for (auto* b : glideMode.buttons) b->setTooltip (def ("glide_mode").tip);
     }
     void resized() override
     {
@@ -355,6 +375,9 @@ public:
         putKnob (drop, cardX (2) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (tune, smallX (0, 0), 457.0f, 10.0f, 50.0f);
         putKnob (fine, smallX (0, 1), 457.0f, 10.0f, 50.0f);
+        putKnob (body, smallX (0, 2), 457.0f, 10.0f, 50.0f);
+        put (glideMode, 30.0f, 452.0f, 110.0f, 16.0f);
+        put (glideCurve, 30.0f, 474.0f, 110.0f, 16.0f);
         putKnob (attack, smallX (1, 0), 457.0f, 10.0f, 50.0f);
         putKnob (release, smallX (1, 1), 457.0f, 10.0f, 50.0f);
         putKnob (time, smallX (2, 0), 457.0f, 10.0f, 50.0f);
@@ -368,39 +391,39 @@ private:
         card (g, cardRect (1), "2", "LENGTH");
         card (g, cardRect (2), "3", "PUNCH");
         const auto& t = themeOf (*this);
-        // the wave, drawn
+        text (g, 30.0f, 441.0f, "GLIDE", col::muted, 7.5f, W::bold, -1, 0.8f);
+        // the wave, drawn: the engine's own oscillator with BODY, at its SHAPE right now (MOVE, ENV and the WHEEL included)
         {
             const auto r = graphBox (0); graphFrame (g, r);
             const int w = (int) proc.getPlain ("osc_wave");
-            const float sh = proc.getPlain ("osc_shape") / 100.0f;
+            const float sh = juce::jlimit (0.0f, 1.0f, proc.getEngine().shapeNow.load());
+            std::array<float, 96> cyc {};
+            oscCycle (w, sh, proc.getPlain ("body") / 100.0f, cyc.data(), (int) cyc.size());
+            float pk = 1.0f;
+            for (float v : cyc) pk = std::max (pk, std::abs (v));
             juce::Path p;
-            for (int i = 0; i <= 56; ++i)
+            for (int i = 0; i < (int) cyc.size(); ++i)
             {
-                const float ph = (float) i / 56.0f;
-                float v = 0.0f;
-                switch (w)
-                {
-                    case 1: v = 1.0f - 4.0f * std::abs (ph - 0.5f); v = std::tanh (v * (1.0f + sh * 3.0f)) / std::tanh (1.0f + sh * 3.0f); break;
-                    case 2: v = ph < 0.5f + 0.4f * sh * 0.5f ? 1.0f : -1.0f; break;
-                    case 3: v = 1.0f - 2.0f * ph; break;
-                    case 4: v = std::sin (juce::MathConstants<float>::twoPi * ph + sh * 3.0f * std::sin (juce::MathConstants<float>::twoPi * ph * 2.0f)); break;
-                    default: v = std::tanh (std::sin (juce::MathConstants<float>::twoPi * ph) * (1.0f + sh * 4.0f)) / std::tanh (1.0f + sh * 4.0f); break;
-                }
+                const float ph = (float) i / (float) (cyc.size() - 1);
+                const float v = cyc[(size_t) i] / pk;
                 const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * ph, y = r.getCentreY() - v * (r.getHeight() - 10.0f) * 0.5f;
                 if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
             }
             strokeGlow (g, p, t.hi, 1.1f, 0.7f);
         }
-        // the envelope, drawn
+        // the envelope, drawn: ATTACK, then DECAY (or HOLD), then RELEASE
         {
             const auto r = graphBox (1); graphFrame (g, r);
             const bool hold = proc.getPlain ("amp_mode") > 0.5f;
             const float dec = proc.getPlain ("amp_decay") / 1000.0f;
+            const float atk = proc.getPlain ("amp_attack") / 1000.0f, rel = proc.getPlain ("amp_release") / 1000.0f;
             juce::Path p;
             for (int i = 0; i <= 56; ++i)
             {
                 const float tt = 3.0f * (float) i / 56.0f;
-                const float v = hold ? (tt < 2.2f ? 1.0f : std::exp (-(tt - 2.2f) * 8.0f)) : std::exp (-tt * 6.9f / std::max (0.05f, dec));
+                const float a = atk > 0.0005f ? std::min (1.0f, tt / atk) : 1.0f;
+                const float v = a * (hold ? (tt < 2.2f ? 1.0f : std::exp (-(tt - 2.2f) * 6.9f / std::max (0.005f, rel)))
+                                          : std::exp (-tt * 6.9f / std::max (0.05f, dec)));
                 const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 56.0f, y = r.getBottom() - 4.0f - v * (r.getHeight() - 8.0f);
                 if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
             }
@@ -414,7 +437,8 @@ private:
             juce::Path p;
             for (int i = 0; i <= 56; ++i)
             {
-                const float tt = 0.4f * (float) i / 56.0f;
+                const float u = (float) i / 56.0f;
+                const float tt = 0.6f * u * u;   // a square-root time axis, so short and long drops both show
                 const float v = amt * std::exp (-tt / tau);
                 const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 56.0f, y = r.getBottom() - 6.0f - v * (r.getHeight() - 12.0f);
                 if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
@@ -422,10 +446,13 @@ private:
             strokeGlow (g, p, t.hi, 1.1f, 0.7f);
         }
     }
+    float liveSignature() const override { return std::round (proc.getEngine().shapeNow.load() * 200.0f); }
     ChoiceBox wave;
     ChoiceChips lengthMode, subOct;
     BigKnob shape, decay, drop;
-    SmallKnob tune, fine, attack, release, time, click, sub;
+    SmallKnob tune, fine, attack, release, time, click, sub, body;
+    ChoiceChips glideMode;
+    ChoiceBox glideCurve;
 };
 
 //============================================================================== LAYER
@@ -452,45 +479,121 @@ std::array<float, 128> layerCycle (int ratioIdx, float fm, float fb)
 }
 } // namespace
 
-class LayerEditor final : public ModuleEditor
+class LayerEditor final : public ModuleEditor, public juce::FileDragAndDropTarget
 {
 public:
     explicit LayerEditor (ToxnAudioProcessor& p)
         : ModuleEditor (p, kLayer), ratio (p.apvts, "mid_ratio", { "1:1", "2:1", "3:2", "1:2" }),
-          level (p.apvts, "mid_level", "LEVEL"), fm (p.apvts, "mid_fm", "FM"), moveFm (p.apvts, modId (0, kDestShape), "MOVE > FM"),
-          clean (p.apvts, "grit_clean", "LOW END"), fb (p.apvts, "mid_fb", "FEEDBACK"),
-          envFm (p.apvts, modId (1, kDestShape), "ENV > FM"),
+          type (p.apvts, "mid_type", { "FM", "WAVETABLE" }), table (p.apvts, "wt_table"),
+          level (p.apvts, "mid_level", "LEVEL"), fm (p.apvts, "mid_fm", "FM"), pos (p.apvts, "wt_pos", "POSITION"),
+          moveFm (p.apvts, modId (0, kDestShape), "MOVE > FM"), movePos (p.apvts, modId (0, kDestShape), "MOVE > POS"),
+          clean (p.apvts, "grit_clean", "LOW END"), fb (p.apvts, "mid_fb", "FEEDBACK"), warp (p.apvts, "wt_warp", "WARP"),
+          envFm (p.apvts, modId (1, kDestShape), "ENV > FM"), envPos (p.apvts, modId (1, kDestShape), "ENV > POS"),
           noise (p.apvts, "noise_level", "NOISE"), color (p.apvts, "noise_color", "COLOR"),
           detune (p.apvts, "uni_detune", "DETUNE"), voices (p.apvts, "uni_voices", "UNISON"), spread (p.apvts, "uni_spread", "SPREAD")
     {
-        blurb = "An FM growl that plays with the 808. Only the mangler hears it, so your sub stays clean.";
         ratio.setFontSize (7.5f); ratio.gap = 3;
+        type.setFontSize (6.8f); type.gap = 3;
+        for (auto* b : type.buttons) b->setTooltip (def ("mid_type").tip);
+        table.setTooltip (def ("wt_table").tip);
+        table.format = [this] (int i)
+        {
+            if (i == kUserTable)
+                if (auto u = proc.getEngine().getUserWavetable()) return "YOURS: " + u->name.toUpperCase();
+            return juce::String (def ("wt_table").choices[(size_t) i]).toUpperCase();
+        };
+        load.setButtonText ("LOAD");
+        styleChip (load, 7.0f);
+        load.setTooltip ("Load your own WAV as a wavetable. A file of 2048-sample waves plays as a full table; a single cycle works too. You can also drop a WAV here.");
+        load.onClick = [this] { choose(); };
     }
     void resized() override
     {
+        put (type, 30.0f, 452.0f, 110.0f, 16.0f);
         put (ratio, cardX (0) + 8.0f, 348.0f, cardW() - 16.0f, 18.0f);
+        put (table, cardX (1) + 8.0f, 348.0f, cardW() - 58.0f, 18.0f);
+        put (load, cardX (1) + cardW() - 46.0f, 348.0f, 38.0f, 18.0f);
         putKnob (level, cardX (0) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (fm, cardX (1) + 44.0f, 371.0f, 23.0f, 70.0f);
+        putKnob (pos, cardX (1) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (detune, cardX (2) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (clean, smallX (0, 0), 457.0f, 10.0f, 50.0f);
         putKnob (noise, smallX (0, 1), 457.0f, 10.0f, 50.0f);
         putKnob (color, smallX (0, 2), 457.0f, 10.0f, 50.0f);
         putKnob (fb, smallX (1, 0), 457.0f, 10.0f, 50.0f);
+        putKnob (warp, smallX (1, 0), 457.0f, 10.0f, 50.0f);
         putKnob (moveFm, smallX (1, 1), 457.0f, 10.0f, 50.0f);
+        putKnob (movePos, smallX (1, 1), 457.0f, 10.0f, 50.0f);
         putKnob (envFm, smallX (1, 2), 457.0f, 10.0f, 50.0f);
+        putKnob (envPos, smallX (1, 2), 457.0f, 10.0f, 50.0f);
         putKnob (voices, smallX (2, 0), 457.0f, 10.0f, 50.0f);
         putKnob (spread, smallX (2, 1), 457.0f, 10.0f, 50.0f);
+        shownWt = -1;
+        update();
     }
+    void update() override
+    {
+        const bool wt = proc.getPlain ("mid_type") > 0.5f;
+        auto cur = wt ? proc.currentWavetable() : nullptr;
+        if ((int) wt != shownWt || cur.get() != shownTable)
+        {
+            shownWt = (int) wt; shownTable = cur.get();
+            for (auto* c : std::initializer_list<juce::Component*> { &fm, &fb, &moveFm, &envFm }) c->setVisible (! wt);
+            for (auto* c : std::initializer_list<juce::Component*> { &pos, &warp, &movePos, &envPos, &table, &load }) c->setVisible (wt);
+            blurb = wt ? "A wavetable growl that plays with the 808. Only the mangler hears it, so your sub stays clean."
+                       : "An FM growl that plays with the 808. Only the mangler hears it, so your sub stays clean.";
+            table.repaint();
+            repaint();
+        }
+    }
+    bool isInterestedInFileDrag (const juce::StringArray& files) override { return files.size() == 1 && readable (juce::File (files[0])); }
+    void filesDropped (const juce::StringArray& files, int, int) override { if (! files.isEmpty()) loadFile (juce::File (files[0])); }
 private:
+    static bool readable (const juce::File& f) { return f.existsAsFile() && f.hasFileExtension ("wav;aif;aiff;flac;ogg"); }
+    void loadFile (const juce::File& f)
+    {
+        message = proc.loadWavetableFile (f);
+        if (message.isEmpty()) lastFolder = f.getParentDirectory();
+        shownWt = -1;
+        update();
+        repaint();
+    }
+    void choose()
+    {
+        auto dir = lastFolder;
+        if (! dir.isDirectory())
+            if (auto u = proc.getEngine().getUserWavetable(); u != nullptr && u->path.isNotEmpty()) dir = juce::File (u->path).getParentDirectory();
+        if (! dir.isDirectory()) dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+        chooser = std::make_unique<juce::FileChooser> ("Load a wavetable into TOXN", dir, "*.wav;*.aif;*.aiff;*.flac;*.ogg");
+        juce::Component::SafePointer<LayerEditor> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe] (const juce::FileChooser& fc)
+                              {
+                                  if (safe == nullptr) return;
+                                  const auto f = fc.getResult();
+                                  if (f.existsAsFile()) safe->loadFile (f);
+                              });
+    }
+    float liveSignature() const override
+    {
+        const auto& e = proc.getEngine();
+        return std::round (e.growlNow.load() * 200.0f) + 1000.0f * std::round (e.wtPosNow.load() * 200.0f) + 1.0e6f * std::round (e.wtWarpNow.load() * 100.0f);
+    }
     void paintBody (juce::Graphics& g) override
     {
         const auto& t = themeOf (*this);
         const bool on = moduleOn();
+        const bool wt = proc.getPlain ("mid_type") > 0.5f;
+        auto& e = proc.getEngine();
         card (g, cardRect (0), "1", "SOURCE", on);
-        card (g, cardRect (1), "2", "FM", on);
+        card (g, cardRect (1), "2", wt ? "WAVETABLE" : "FM", on);
         card (g, cardRect (2), "3", "UNISON", on);
-        para (g, "FEEDBACK buzzes it. MOVE, ENV and GROWL push the FM.", cardX (1) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        text (g, 30.0f, 441.0f, "LAYER TYPE", col::muted, 7.5f, W::bold, -1, 0.8f);
+        if (! wt)
+            para (g, "FEEDBACK buzzes it. MOVE, ENV and GROWL push the FM.", cardX (1) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
         para (g, "Stacks detuned copies, wide. The low end stays mono.", cardX (2) + 8.0f, 349.0f, cardW() - 16.0f, 7.8f, col::label);
+        if (message.isNotEmpty())
+            para (g, message, 30.0f, 474.0f, 112.0f, 6.8f, col::muted);
         // the unison stack: each copy's detune across, the outer ones lean left and right with SPREAD
         {
             const auto r = graphBox (2); graphFrame (g, r);
@@ -511,21 +614,68 @@ private:
             }
             if (n <= 1) text (g, r.getCentreX(), r.getCentreY() + 6.0f, "OFF", col::muted, 6.5f, W::bold, 0, 0.6f);
         }
-        const float fmNow = juce::jlimit (0.0f, 1.0f, proc.getPlain ("mid_fm") / 100.0f + 0.55f * proc.getEngine().growlNow.load());
-        const auto cyc = layerCycle ((int) proc.getPlain ("mid_ratio"), fmNow, proc.getPlain ("mid_fb") / 100.0f);
-        // one cycle of the layer
+        // one cycle of the layer, as it plays now (FM with MOVE, ENV and GROWL; or the table at its live position and warp)
+        std::array<float, 128> cyc {};
+        std::shared_ptr<const toxn::Wavetable> tab;
+        float posNow = 0.0f, warpNow = 0.0f;
+        if (wt)
+        {
+            tab = proc.currentWavetable();
+            const bool playing = e.envNow.load() > 0.001f;
+            posNow = playing ? e.wtPosNow.load() : proc.getPlain ("wt_pos") / 100.0f;
+            warpNow = playing ? e.wtWarpNow.load() : proc.getPlain ("wt_warp") / 100.0f;
+            if (tab != nullptr) tab->drawWave (posNow, warpNow, cyc.data(), (int) cyc.size());
+        }
+        else
+        {
+            // while it plays, the FM amount and feedback as the engine has them (MOVE, ENV, the WHEEL and GROWL included)
+            const bool playing = e.envNow.load() > 0.001f;
+            const float fmNow = playing ? e.wtPosNow.load() : juce::jlimit (0.0f, 1.0f, proc.getPlain ("mid_fm") / 100.0f + 0.55f * e.growlNow.load());
+            const float fbNow = playing ? e.wtWarpNow.load() : proc.getPlain ("mid_fb") / 100.0f;
+            cyc = layerCycle ((int) proc.getPlain ("mid_ratio"), fmNow, fbNow);
+        }
         {
             const auto r = graphBox (0); graphFrame (g, r);
+            float pk = 1.0e-6f;
+            for (float v : cyc) pk = std::max (pk, std::abs (v));
             juce::Path p;
             for (int i = 0; i < 128; ++i)
             {
-                const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 127.0f, y = r.getCentreY() - cyc[(size_t) i] * (r.getHeight() - 10.0f) * 0.5f;
+                const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 127.0f, y = r.getCentreY() - cyc[(size_t) i] / pk * (r.getHeight() - 10.0f) * 0.5f;
                 if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
             }
             strokeGlow (g, p, on ? t.hi : col::muted, 1.1f, 0.7f);
         }
-        // its harmonics: how bright the growl is
+        if (wt)
         {
+            // the table: a stack of its waves, back to front, with the one playing now lit
+            const auto r = graphBox (1); graphFrame (g, r);
+            if (tab != nullptr && tab->numFrames > 0)
+            {
+                const int rows = std::min (6, tab->numFrames);
+                const int lit = juce::jlimit (0, rows - 1, juce::roundToInt (posNow * (float) (rows - 1)));
+                std::array<float, 48> w {};
+                for (int k = rows - 1; k >= 0; --k)
+                {
+                    const float fp = rows > 1 ? (float) k / (float) (rows - 1) : 0.0f;
+                    tab->drawWave (fp, 0.0f, w.data(), (int) w.size());
+                    const float dx = (float) k * 1.8f, dy = (float) (rows - 1 - k) * 6.6f;
+                    const float ww = r.getWidth() - 10.0f - (float) (rows - 1) * 1.8f, hh = 7.0f;
+                    juce::Path p;
+                    for (int i = 0; i < (int) w.size(); ++i)
+                    {
+                        const float x = r.getX() + 4.0f + dx + ww * (float) i / (float) (w.size() - 1);
+                        const float y = r.getY() + 5.0f + hh + dy - juce::jlimit (-1.0f, 1.0f, w[(size_t) i]) * hh;
+                        if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                    }
+                    if (k == lit) strokeGlow (g, p, on ? t.hi : col::muted, 1.1f, 0.7f);
+                    else { g.setColour ((on ? t.acc : col::muted).withAlpha (0.35f)); g.strokePath (p, juce::PathStrokeType (0.7f)); }
+                }
+            }
+        }
+        else
+        {
+            // its harmonics: how bright the growl is
             const auto r = graphBox (1); graphFrame (g, r);
             const int bars = 16;
             for (int h = 1; h <= bars; ++h)
@@ -545,9 +695,16 @@ private:
             }
         }
     }
-    ChoiceChips ratio;
-    BigKnob level, fm, detune;
-    SmallKnob clean, noise, color, fb, moveFm, envFm, voices, spread;
+    ChoiceChips ratio, type;
+    ChoiceBox table;
+    juce::TextButton load;
+    BigKnob level, fm, pos, detune;
+    SmallKnob moveFm, movePos, clean, fb, warp, envFm, envPos, noise, color, voices, spread;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::File lastFolder;
+    juce::String message;
+    int shownWt = -1;
+    const toxn::Wavetable* shownTable = nullptr;
 };
 
 //============================================================================== GRIT
@@ -702,18 +859,32 @@ private:
             const float live = on && proc.getEngine().envNow.load() > 0.001f ? shownHz : set;
             strokeGlow (g, curve (live), on ? t.hi : col::muted, 1.1f, on ? 0.8f : 0.0f);
         }
-        // drive: the curve the sound is pushed through
+        // resonance: the peak at the cutoff, close up (RESO makes it ring), with DRIVE's curve faint behind it
         {
             const auto r = graphBox (1); graphFrame (g, r);
             const float d = proc.getPlain ("filt_drive") / 100.0f, gn = 1.0f + 7.0f * d;
+            if (d > 0.001f)
+            {
+                juce::Path dp;
+                for (int i = 0; i <= 40; ++i)
+                {
+                    const float u = -1.0f + 2.0f * (float) i / 40.0f;
+                    const float y = std::tanh (u * gn) / gn * (1.0f + d);
+                    const float px = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (u + 1.0f) * 0.5f;
+                    const float py = r.getCentreY() - juce::jlimit (-1.0f, 1.0f, y) * (r.getHeight() - 8.0f) * 0.5f;
+                    if (i == 0) dp.startNewSubPath (px, py); else dp.lineTo (px, py);
+                }
+                g.setColour ((on ? t.acc : col::muted).withAlpha (0.35f));
+                g.strokePath (dp, juce::PathStrokeType (0.8f));
+            }
             juce::Path p;
             for (int i = 0; i <= 60; ++i)
             {
-                const float u = -1.0f + 2.0f * (float) i / 60.0f;
-                const float y = d > 0.001f ? std::tanh (u * gn) / gn * (1.0f + d) : u;
-                const float px = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (u + 1.0f) * 0.5f;
-                const float py = r.getCentreY() - juce::jlimit (-1.0f, 1.0f, y) * (r.getHeight() - 8.0f) * 0.5f;
-                if (i == 0) p.startNewSubPath (px, py); else p.lineTo (px, py);
+                const float f = 1000.0f * std::pow (2.0f, -2.5f + 5.0f * (float) i / 60.0f);   // 2.5 octaves either side
+                const float db = juce::jlimit (-30.0f, 24.0f, responseDb (f, 1000.0f, q, ftype));
+                const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 60.0f;
+                const float y = r.getY() + 4.0f + (r.getHeight() - 8.0f) * (24.0f - db) / 54.0f;
+                if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
             }
             strokeGlow (g, p, on ? t.hi : col::muted, 1.1f, on ? 0.8f : 0.0f);
         }
@@ -805,15 +976,17 @@ private:
         {
             const auto r = graphBox (1); graphFrame (g, r);
             const float fbk = proc.getPlain ("comb_fb") / 100.0f;
-            const float teeth = 5.0f * std::pow (2.0f, proc.getPlain ("comb_tune") / 24.0f);
+            // the teeth sit at the comb's pitch and its harmonics: tune it up and they spread apart, FEEDBACK sharpens them
+            const float teeth = juce::jlimit (2.0f, 24.0f, 10.0f * std::pow (2.0f, -proc.getPlain ("comb_tune") / 12.0f));
+            const float fb2 = juce::jlimit (0.0f, 0.97f, fbk);
             juce::Path p;
-            for (int i = 0; i <= 80; ++i)
+            for (int i = 0; i <= 160; ++i)
             {
-                const float u = (float) i / 80.0f;
+                const float u = (float) i / 160.0f;
                 const float c = std::cos (juce::MathConstants<float>::twoPi * u * teeth);
-                const float y = (1.0f - fbk) / std::sqrt (1.0f + fbk * fbk - 2.0f * fbk * c) * (1.0f - fbk * 0.3f);
+                const float y = (1.0f - fb2) / std::sqrt (1.0f + fb2 * fb2 - 2.0f * fb2 * c);
                 const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * u;
-                const float yy = r.getBottom() - 4.0f - juce::jlimit (0.0f, 1.0f, y * (1.0f - fbk) * 0.9f + y * 0.1f) * (r.getHeight() - 10.0f);
+                const float yy = r.getBottom() - 4.0f - juce::jlimit (0.0f, 1.0f, y * 0.95f) * (r.getHeight() - 10.0f);
                 if (i == 0) p.startNewSubPath (x, yy); else p.lineTo (x, yy);
             }
             strokeGlow (g, p, cOn ? t.hi : col::muted, 1.0f, cOn ? 0.8f : 0.0f);
@@ -901,6 +1074,7 @@ public:
         : ModuleEditor (p, kMove), start (p.apvts, "move_retrig", { "SONG", "EACH NOTE" }, true),
           lines (p.apvts, "move_shape", { "SMOOTH", "LINE", "STEP" }), rate (p.apvts, "move_rate"),
           atk (p.apvts, "menv_attack", "ENV ATK"), dec (p.apvts, "menv_decay", "ENV DEC"),
+          wheelEnv (p.apvts, "wheel_to_env", "WHEEL>ENV"),
           rate2 (p.apvts, "move2_rate"), wave2 (p.apvts, "move2_wave")
     {
         blurb = "Draw a wobble in the lane below, then route it in the matrix.";
@@ -922,6 +1096,7 @@ public:
             }
         auto ms = [] (float v) { return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + " s" : juce::String (juce::roundToInt (v)) + " ms"; };
         atk.format = ms; dec.format = ms;
+        wheelEnv.titleSize = 6.3f;
     }
     void resized() override
     {
@@ -934,8 +1109,9 @@ public:
             for (int d = 0; d < kModDests; ++d)
                 if (auto& c = cells[(size_t) s][(size_t) d])
                     put (*c, cellX (d), rowY (s), cellW() - 3.0f, cellH);
-        putKnob (atk, 396.0f, 450.0f, 9.0f, 44.0f);
-        putKnob (dec, 440.0f, 450.0f, 9.0f, 44.0f);
+        putKnob (atk, 388.0f, 459.0f, 9.0f, 38.0f);
+        putKnob (dec, 426.0f, 459.0f, 9.0f, 38.0f);
+        putKnob (wheelEnv, 463.0f, 459.0f, 9.0f, 48.0f);
         put (rate2, 164.0f, 452.0f, 86.0f, 18.0f);
         put (wave2, 254.0f, 452.0f, 86.0f, 18.0f);
     }
@@ -944,7 +1120,7 @@ public:
         auto& e = proc.getEngine();
         const bool on = moduleOn();
         const float now[kModSources] = { on ? e.moveValue.load() : 0.0f, on ? e.modEnvNow.load() : 0.0f, on ? e.velNow.load() : 0.0f,
-                                         on ? e.move2Value.load() : 0.0f };
+                                         on ? e.move2Value.load() : 0.0f, e.wheelNow.load() };
         bool changed = false;
         for (int s = 0; s < kModSources; ++s)
             if (std::abs (now[s] - srcNow[(size_t) s]) > 0.01f) { srcNow[(size_t) s] = now[s]; changed = true; }
@@ -954,8 +1130,8 @@ private:
     static constexpr float matX = 362.0f, matW = 328.0f, labelW = 58.0f;
     static float cellW() { return (matW - 20.0f - labelW) / (float) kModDests; }
     static float cellX (int d) { return matX + 10.0f + labelW + (float) d * cellW(); }
-    static constexpr float cellH = 19.0f;
-    static float rowY (int s) { return 356.0f + (float) s * 21.0f; }
+    static constexpr float cellH = 18.0f;
+    static float rowY (int s) { return 355.0f + (float) s * 20.0f; }
 
     void applyShape (int s)
     {
@@ -996,12 +1172,13 @@ private:
         for (int d = 0; d < kModDests; ++d)
             text (g, cellX (d) + (cellW() - 3.0f) * 0.5f, 345.0f, head[d], col::muted, 6.0f, W::bold, 0, 0.2f);
         // rows: the source's name and what it is doing right now
-        static const char* src[] = { "MOVE", "ENV", "VELOCITY", "MOVE 2" };
+        static const char* src[] = { "MOVE", "ENV", "VELOCITY", "MOVE 2", "WHEEL" };
         for (int s = 0; s < kModSources; ++s)
         {
             const float y = rowY (s);
-            text (g, matX + 10.0f, y + 1.5f, src[s], on ? col::text : col::muted, 7.5f, W::extraBold, -1, 0.4f);
-            const juce::Rectangle<float> bar (matX + 10.0f, y + 13.0f, labelW - 12.0f, 3.0f);
+            const bool live = on || s == kSrcWheel;   // the mod wheel works with MOVE off too
+            text (g, matX + 10.0f, y + 1.0f, src[s], live ? col::text : col::muted, 7.5f, W::extraBold, -1, 0.4f);
+            const juce::Rectangle<float> bar (matX + 10.0f, y + 12.5f, labelW - 12.0f, 3.0f);
             g.setColour (rgb (36, 36, 44)); g.fillRoundedRectangle (bar, 1.5f);
             g.setColour (t.acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, srcNow[(size_t) s])), 1.5f);
         }
@@ -1013,7 +1190,7 @@ private:
         }
         // the MOD ENV's shape
         {
-            const juce::Rectangle<float> r (466.0f, 458.0f, 46.0f, 36.0f);
+            const juce::Rectangle<float> r (492.0f, 468.0f, 40.0f, 32.0f);
             graphFrame (g, r);
             const float a = proc.getPlain ("menv_attack"), d = proc.getPlain ("menv_decay");
             const float total = a + d * 1.2f + 1.0f;
@@ -1027,15 +1204,15 @@ private:
             }
             strokeGlow (g, p, on ? t.hi : col::muted, 1.0f, on ? 0.7f : 0.0f);
         }
-        text (g, 489.0f, 447.0f, "MOD ENV", col::muted, 6.0f, W::bold, 0, 0.6f);
-        para (g, "Drag a cell up or down to send a source there, double-click to clear it. ENV rises and falls on each hit. "
-                 "VELOCITY follows how hard you play.", 522.0f, 452.0f, 158.0f, 7.0f, col::muted);
+        text (g, 512.0f, 459.0f, "MOD ENV", col::muted, 6.0f, W::bold, 0, 0.6f);
+        para (g, "Drag a cell to route a source, double-click to clear. ENV rises on each hit, VELOCITY follows how hard "
+                 "you play, WHEEL is your mod wheel.", 542.0f, 460.0f, 140.0f, 6.8f, col::muted);
     }
     ChoiceChips start, lines;
     ChoiceBox rate;
     juce::OwnedArray<juce::TextButton> shapes;
     std::array<std::array<std::unique_ptr<ModCell>, kModDests>, kModSources> cells;
-    SmallKnob atk, dec;
+    SmallKnob atk, dec, wheelEnv;
     ChoiceBox rate2, wave2;
     std::array<float, kModSources> srcNow {};
 };
@@ -1412,6 +1589,134 @@ private:
     bool dropping = false;
 };
 
+//============================================================================== MACROS
+MacroPanel::MacroPanel (ToxnAudioProcessor& p) : proc (p)
+{
+    for (int k = 0; k < kNumMacros; ++k)
+    {
+        auto* kn = knobs.add (new Knob (p.apvts, "macro" + std::to_string (k + 1), "MACRO " + juce::String (k + 1)));
+        kn->titleSize = 8.0f; kn->valueSize = 10.0f; kn->brightValue = true; kn->titleH = 14; kn->valueH = 16;
+    }
+    update();
+}
+
+float MacroPanel::cardW4() { return (690.0f - 152.0f - 3.0f * 8.0f) / 4.0f; }
+float MacroPanel::cardX4 (int k) { return 152.0f + (float) k * (cardW4() + 8.0f); }
+float MacroPanel::rowY (int r) { return 414.0f + (float) r * 11.5f; }
+juce::Rectangle<float> MacroPanel::depthBar (int k, int r) const { return { cardX4 (k) + cardW4() - 54.0f, rowY (r) + 2.5f, 36.0f, 5.0f }; }
+juce::Rectangle<float> MacroPanel::removeBox (int k, int r) const { return { cardX4 (k) + cardW4() - 15.0f, rowY (r), 10.0f, 10.0f }; }
+
+void MacroPanel::resized()
+{
+    for (int k = 0; k < knobs.size(); ++k)
+        putKnob (*knobs[k], cardX4 (k) + cardW4() * 0.5f, 340.0f, 20.0f, 70.0f);
+}
+
+void MacroPanel::update()
+{
+    bool changed = false;
+    if (proc.macroSerial() != seenSerial)
+    {
+        seenSerial = proc.macroSerial();
+        for (int k = 0; k < kNumMacros; ++k)
+        {
+            rows[(size_t) k].clear();
+            for (const auto& t : proc.macroTargets (k)) rows[(size_t) k].push_back ({ t.id, t.depth, t.slot });
+        }
+        changed = true;
+    }
+    for (int k = 0; k < kNumMacros; ++k)
+    {
+        const float v = proc.getPlain ("macro" + std::to_string (k + 1));
+        if (std::abs (v - shownVal[(size_t) k]) > 0.05f) { shownVal[(size_t) k] = v; changed = true; }
+    }
+    if (changed) repaint();
+}
+
+void MacroPanel::paintBoard (juce::Graphics& g)
+{
+    const auto& t = themeOf (*this);
+    drawPanel (g, box(), rgb (22, 22, 27), col::edge, 6.0f);
+    text (g, 30.0f, 314.0f, "MACROS", t.acc, 20.0f, W::displayBlack, -1, 0.5f);
+    para (g, "One knob, many moves. Right-click any knob and pick Assign to Macro, then set how far it goes here. "
+             "MIDI learn a macro to play it from your controller.", 30.0f, 342.0f, 112.0f, 8.8f, col::label);
+    for (int k = 0; k < kNumMacros; ++k)
+    {
+        const juce::Rectangle<float> r (cardX4 (k), cardY, cardW4(), cardH);
+        drawPanel (g, r, rgb (27, 27, 33), rgb (44, 44, 54), 6.0f);
+        const auto& list = rows[(size_t) k];
+        const float amt = shownVal[(size_t) k] / 100.0f;
+        text (g, r.getX() + 8.0f, 402.0f, list.empty() ? "NOTHING ON IT" : juce::String ((int) list.size()) + " OF " + juce::String (kMacroSlots),
+              col::muted, 6.3f, W::bold, -1, 0.6f);
+        if (list.empty())
+            para (g, "Right-click a knob anywhere and pick Assign to Macro " + juce::String (k + 1) + ".", r.getX() + 8.0f, 418.0f, r.getWidth() - 16.0f, 7.2f, col::muted);
+        for (int i = 0; i < (int) list.size(); ++i)
+        {
+            const auto& row = list[(size_t) i];
+            const float y = rowY (i);
+            const auto* d = findDef (row.id);
+            juce::String nm = d != nullptr ? juce::String (d->name).toUpperCase() : juce::String (row.id);
+            if (nm.length() > 13) nm = nm.substring (0, 12) + ".";
+            text (g, r.getX() + 8.0f, y, nm, col::text, 6.6f, W::bold, -1, 0.2f);
+            const auto bar = depthBar (k, i);
+            g.setColour (rgb (36, 36, 44)); g.fillRoundedRectangle (bar, 2.0f);
+            const float mid = bar.getCentreX(), half = bar.getWidth() * 0.5f;
+            const float x0 = std::min (mid, mid + half * row.depth), w = std::abs (half * row.depth);
+            g.setColour (t.acc.withAlpha (0.55f)); g.fillRoundedRectangle (x0, bar.getY(), std::max (1.0f, w), bar.getHeight(), 2.0f);
+            g.setColour (t.hi); g.fillRoundedRectangle (std::min (mid, mid + half * row.depth * amt), bar.getY(), std::max (1.0f, w * amt), bar.getHeight(), 2.0f);
+            g.setColour (col::muted.withAlpha (0.6f)); g.fillRect (mid - 0.5f, bar.getY() - 1.0f, 1.0f, bar.getHeight() + 2.0f);
+            const auto xb = removeBox (k, i);
+            g.setColour (col::muted);
+            g.drawLine (xb.getX() + 2.5f, xb.getY() + 2.5f, xb.getRight() - 2.5f, xb.getBottom() - 2.5f, 1.0f);
+            g.drawLine (xb.getRight() - 2.5f, xb.getY() + 2.5f, xb.getX() + 2.5f, xb.getBottom() - 2.5f, 1.0f);
+        }
+    }
+}
+
+void MacroPanel::mouseDown (const juce::MouseEvent& e)
+{
+    const auto pos = e.position + getPosition().toFloat();
+    dragMacro = dragRow = -1;
+    for (int k = 0; k < kNumMacros; ++k)
+        for (int i = 0; i < (int) rows[(size_t) k].size(); ++i)
+        {
+            if (removeBox (k, i).expanded (2.0f).contains (pos)) { proc.unassignMacro (rows[(size_t) k][(size_t) i].id); update(); return; }
+            if (depthBar (k, i).expanded (3.0f, 4.0f).contains (pos))
+            {
+                dragMacro = k; dragRow = i; dragStart = rows[(size_t) k][(size_t) i].depth;
+                return;
+            }
+        }
+}
+
+void MacroPanel::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragMacro < 0) return;
+    auto& row = rows[(size_t) dragMacro][(size_t) dragRow];
+    const float d = juce::jlimit (-1.0f, 1.0f, dragStart + (float) e.getDistanceFromDragStartX() / 60.0f - (float) e.getDistanceFromDragStartY() / 120.0f);
+    row.depth = d;
+    proc.setMacroDepth (dragMacro, row.slot, d);
+    repaint();
+}
+
+void MacroPanel::mouseUp (const juce::MouseEvent&) { dragMacro = dragRow = -1; }
+
+void MacroPanel::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const auto pos = e.position + getPosition().toFloat();
+    for (int k = 0; k < kNumMacros; ++k)
+        for (int i = 0; i < (int) rows[(size_t) k].size(); ++i)
+            if (depthBar (k, i).expanded (3.0f, 4.0f).contains (pos))
+            {
+                auto& row = rows[(size_t) k][(size_t) i];
+                row.depth = 0.5f;
+                proc.setMacroDepth (k, row.slot, 0.5f);
+                repaint();
+                return;
+            }
+}
+
+
 std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor& p, int m)
 {
     switch (m)
@@ -1548,10 +1853,11 @@ void MasterPanel::paintBoard (juce::Graphics& g)
 CorePanel::CorePanel (ToxnAudioProcessor& p)
     : proc (p), wave (p.apvts, "osc_wave", { "SINE", "TRI", "SQR", "SAW", "FM" }),
       decay (p.apvts, "amp_decay", "DECAY"), drop (p.apvts, "drop_amt", "DROP"), time (p.apvts, "drop_time", "TIME"),
-      click (p.apvts, "click", "CLICK"), sub (p.apvts, "sub_level", "SUB")
+      click (p.apvts, "click", "CLICK"), sub (p.apvts, "sub_level", "SUB"), body (p.apvts, "body", "BODY")
 {
     wave.gap = 4; wave.setFontSize (8.0f);
-    for (auto* k : { &decay, &drop, &time, &click, &sub }) { k->titleSize = 7.0f; k->valueSize = 8.5f; k->brightValue = true; k->titleH = 12; k->valueH = 14; }
+    body.noGlow();
+    for (auto* k : { &decay, &drop, &time, &click, &sub, &body }) { k->titleSize = 7.0f; k->valueSize = 8.5f; k->brightValue = true; k->titleH = 12; k->valueH = 14; }
     time.noGlow(); click.noGlow(); sub.noGlow();
     drop.format = [] (float v) { return "+" + juce::String (juce::roundToInt (v)); };
     time.format = [] (float v) { return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + "s" : juce::String (juce::roundToInt (v)) + "ms"; };
@@ -1569,15 +1875,15 @@ void CorePanel::paintBoard (juce::Graphics& g)
     const float r = text (g, 30.0f, 538.0f, "808 CORE", t.acc, 9.5f, W::extraBold, -1, 1.6f);
     text (g, r + 10.0f, 539.0f, "the bass before any mangling", col::muted, 7.5f, W::medium);
     text (g, 30.0f, 582.0f, "PLAY IT FROM A MIDI CLIP.", col::muted, 7.0f, W::bold, -1, 0.6f);
-    text (g, 30.0f, 594.0f, "Overlap notes and it glides.", col::label, 8.0f, W::medium);
+    text (g, 30.0f, 594.0f, "Overlap notes and it glides.", col::label, 8.0f, W::medium);   // GLIDE ALWAYS lives in the 808 module
     text (g, 30.0f, 606.0f, "Click and sub layers built in.", col::label, 8.0f, W::medium);
 }
 
 void CorePanel::resized()
 {
     put (wave, 30.0f, 556.0f, 176.0f, 16.0f);
-    Knob* ks[] = { &decay, &drop, &time, &click, &sub };
-    for (int j = 0; j < 5; ++j) putKnob (*ks[j], 246.0f + (float) j * 44.0f, 562.0f, 13.0f, 44.0f);
+    Knob* ks[] = { &decay, &drop, &time, &click, &sub, &body };
+    for (int j = 0; j < 6; ++j) putKnob (*ks[j], 236.0f + (float) j * 38.0f, 562.0f, 13.0f, 40.0f);
 }
 
 //============================================================================== MOVE lane

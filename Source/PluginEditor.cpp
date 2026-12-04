@@ -13,8 +13,8 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
       voice (p.apvts, "voice_mode", { "MONO", "POLY" }),
       glide (p.apvts, "glide", "GLIDE"), bend (p.apvts, "bend", "BEND"), output (p.apvts, "out_gain", "OUTPUT"),
       presetBar (p), display (p), talkPad (p),
-      tiles (p, [this] (int m) { selectModule (m); }),
-      master (p), core (p), lane (p), keyTray (p.keyboardState), dragOut (p)
+      tiles (p, [this] (int m) { setMacrosShown (false); selectModule (m); }),
+      macroPanel (p), master (p), core (p), lane (p), keyTray (p.keyboardState), dragOut (p)
 {
     seenLearn = p.learnCount();
     lnf.setTheme (p.getTheme());
@@ -28,8 +28,13 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
         board.addChildComponent (*editors[(size_t) m]);
         editors[(size_t) m]->setBounds (16, 304, 684, 216);
     }
+    board.addChildComponent (macroPanel);
+    macroPanel.setBounds (16, 304, 684, 216);
+    toxn::ui::styleChip (macrosButton, 8.0f);
+    macrosButton.setTooltip ("MACROS: four knobs that each turn up to eight others at once. Right-click any knob to put it on a macro.");
+    macrosButton.onClick = [this] { setMacrosShown (! macrosShown); };
     for (juce::Component* c : std::initializer_list<juce::Component*> { &voice, &glide, &bend, &output, &presetBar, &display, &talkPad,
-                                                                         &tiles, &master, &core, &lane, &themePicker, &keysToggle, &dragOut })
+                                                                         &tiles, &master, &core, &lane, &themePicker, &keysToggle, &dragOut, &macrosButton })
         board.addAndMakeVisible (c);
     keyTray.setLookAndFeel (&lnf);
     addChildComponent (keyTray);
@@ -49,6 +54,7 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     bend.setBounds (834, 10, 52, 56);
     output.setBounds (918, 10, 52, 56);
     presetBar.setBounds (16, 82, 968, 24);
+    macrosButton.setBounds (790, 82, 70, 24);
     display.setBounds (16, 114, 684, 118);
     talkPad.setBounds (708, 114, 276, 118);
     tiles.setBounds (16, 240, 968, 56);
@@ -117,8 +123,18 @@ void ToxnAudioProcessorEditor::selectModule (int m)
     if (m == selected) return;
     selected = m;
     proc.setSelectedModule (m);
-    for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (i == m);
+    for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (i == m && ! macrosShown);
     tiles.setSelected (m);
+}
+
+void ToxnAudioProcessorEditor::setMacrosShown (bool show)
+{
+    if (show == macrosShown) return;
+    macrosShown = show;
+    macroPanel.update();
+    macroPanel.setVisible (show);
+    for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (i == selected && ! show);
+    macrosButton.setToggleState (show, juce::dontSendNotification);
 }
 
 void ToxnAudioProcessorEditor::applyTheme (int t)
@@ -158,7 +174,8 @@ void ToxnAudioProcessorEditor::timerCallback()
     master.update();
     lane.update();
     dragOut.update();
-    if (auto& ed = editors[(size_t) selected]) ed->update();
+    if (macrosShown) macroPanel.update();
+    else if (auto& ed = editors[(size_t) selected]) ed->tick();
 
     auto& e = proc.getEngine();
     const juce::String t1 = juce::String (e.bpm.load(), 1);

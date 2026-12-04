@@ -57,7 +57,11 @@ class ModuleEditor : public BoardPanel
 public:
     ModuleEditor (ToxnAudioProcessor& p, int m) : proc (p), module (m) {}
     virtual void update() {}
+    /** Called 30 times a second: repaints the graphs when any setting or the live sound they draw has moved, then runs update(). */
+    void tick();
 protected:
+    /** The live values this editor's graphs draw (modulation, growl...), so they move with the sound. */
+    virtual float liveSignature() const { return 0.0f; }
     void paintBoard (juce::Graphics&) override;
     virtual void paintBody (juce::Graphics&) {}
     /** Paints a sub card with a numbered badge and a title. */
@@ -66,9 +70,40 @@ protected:
     ToxnAudioProcessor& proc;
     const int module;
     juce::String blurb;
+private:
+    double lastSig = -1.0;
 };
 
 std::unique_ptr<ModuleEditor> makeModuleEditor (ToxnAudioProcessor&, int module);
+
+//==============================================================================
+/** MACROS: four knobs, each turning up to eight others at once. Right-click any knob to put it on one. */
+class MacroPanel final : public BoardPanel
+{
+public:
+    explicit MacroPanel (ToxnAudioProcessor&);
+    void update();
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+private:
+    void paintBoard (juce::Graphics&) override;
+    static float cardW4();
+    static float cardX4 (int k);
+    static float rowY (int r);
+    juce::Rectangle<float> depthBar (int k, int r) const;
+    juce::Rectangle<float> removeBox (int k, int r) const;
+    ToxnAudioProcessor& proc;
+    juce::OwnedArray<Knob> knobs;
+    struct Row { std::string id; float depth = 0.0f; int slot = -1; };
+    std::array<std::vector<Row>, 4> rows;
+    std::array<float, 4> shownVal {};
+    int seenSerial = -1;
+    int dragMacro = -1, dragRow = -1;
+    float dragStart = 0.0f;
+};
 
 //==============================================================================
 /** The GROWL fader: one vertical fader for a wah sweep, then bitcrush, then a pitch rise. */
@@ -109,7 +144,7 @@ private:
     void paintBoard (juce::Graphics&) override;
     ToxnAudioProcessor& proc;
     ChoiceChips wave;
-    Knob decay, drop, time, click, sub;
+    Knob decay, drop, time, click, sub, body;
 };
 
 /** The MOVE lane: draw the wobble with the mouse. */

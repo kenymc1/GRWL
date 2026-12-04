@@ -460,8 +460,15 @@ void ToxnAudioProcessor::loadPreset (int index)
     const auto beforeName = getPresetName();
     if (pr.factoryIndex >= 0)
     {
-        resetMacros();
-        applyPresetValues (factoryPresets()[(size_t) pr.factoryIndex].values);
+        const auto& fp = factoryPresets()[(size_t) pr.factoryIndex];
+        if (fp.macros.empty()) resetMacros();
+        else
+        {
+            for (auto& mm : macros) for (auto& sl : mm) { sl.param = -1; sl.depth = 0.0f; }
+            for (const auto& m : fp.macros) assignMacro (m.macro - 1, m.id, m.depth);
+            ++macroChanges;
+        }
+        applyPresetValues (fp.values);
     }
     else if (auto xml = juce::XmlDocument::parse (pr.file))
     {

@@ -26,6 +26,8 @@ public:
     void setAnalyzerMode (int m) { display.setMode (m); }
     /** Drops the on-screen keyboard down under the board, or tucks it away. The window grows or shrinks to fit. */
     void setKeysShown (bool show);
+    /** Opens MACROS over the module editor, or puts the module back. */
+    void setMacrosShown (bool show);
 
 private:
     class Board final : public juce::Component
@@ -69,6 +71,9 @@ private:
     toxn::ui::TalkPad talkPad;
     toxn::ui::ChainTiles tiles;
     std::array<std::unique_ptr<toxn::ui::ModuleEditor>, toxn::kNumModules> editors;
+    toxn::ui::MacroPanel macroPanel;
+    juce::TextButton macrosButton { "MACROS" };
+    bool macrosShown = false;
     toxn::ui::MasterPanel master;
     toxn::ui::CorePanel core;
     toxn::ui::MoveLane lane;

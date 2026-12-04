@@ -80,6 +80,19 @@ inline float bodyHarmonics (double ph, double dt, float amt) noexcept
 }
 } // namespace
 
+void oscCycle (int wave, float shape, float body, float* out, int n)
+{
+    double ph = 0.0, ph2 = 0.0, mph = 0.0;
+    const double dt = 1.0 / std::max (2, n);
+    for (int pass = 0; pass < 2; ++pass)   // once round to settle the FM and second-saw phases
+        for (int i = 0; i < n; ++i)
+        {
+            const double ph0 = ph;
+            const float y = oscWave (wave, ph, ph2, mph, dt, shape, 0.0f) + bodyHarmonics (ph0, dt, body);
+            if (pass == 1) out[i] = y;
+        }
+}
+
 void Engine::prepare (double sampleRate, int maxBlockSize)
 {
     sr = sampleRate;
@@ -726,13 +739,14 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             modVowel[(size_t) i] = md[kDestVowel]; modComb[(size_t) i] = md[kDestComb];
             const float moveSt = md[kDestPitch];
             const float shapeNow = clamp01 (p.shape + md[kDestShape]);
+            if (i == 0 && start == 0) this->shapeNow = shapeNow;
 
             // TEAROUT LAYER: FM index and feedback, opened by SHAPE in the matrix and by GROWL
             // WAVETABLE: SHAPE in the matrix and GROWL sweep the position, GROWL pushes the warp
             const float midIdx = tableNow != nullptr ? clamp01 (p.wtPos + md[kDestShape] + 0.55f * growl)
                                                      : 9.0f * clamp01 (p.midFm + md[kDestShape] + 0.55f * growl);
             const float midFbNow = tableNow != nullptr ? clamp01 (p.wtWarp + 0.3f * growl) : clamp01 (p.midFb + 0.35f * growl);
-            if (i == 0 && start == 0 && tableNow != nullptr) { wtPosNow = midIdx; wtWarpNow = midFbNow; }
+            if (i == 0 && start == 0) { wtPosNow = tableNow != nullptr ? midIdx : midIdx / 9.0f; wtWarpNow = midFbNow; }
             float sum = 0.0f, midSum = 0.0f, uniSum = 0.0f, sideSum = 0.0f, noiseSum = 0.0f, bodySum = 0.0f;
             const Voice* newest = nullptr;
             for (auto& v : voices)

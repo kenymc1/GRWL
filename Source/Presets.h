@@ -4,12 +4,16 @@
 
 namespace toxn
 {
+/** One knob on a macro: which macro (1 to 4), the knob, and how far the macro at 100% moves it (-1..1). */
+struct MacroAssign { int macro; std::string id; float depth; };
+
 struct FactoryPreset
 {
     const char* name;
     const char* category;   // 808 or TEAROUT
     const char* tag;        // short line next to the name
     std::vector<std::pair<std::string, float>> values;
+    std::vector<MacroAssign> macros {};   // empty: the standard macros
 };
 
 using PresetValues = std::vector<std::pair<std::string, float>>;
@@ -204,6 +208,17 @@ inline const std::vector<FactoryPreset>& factoryPresets()
             { "move2_rate", 4 }, { "move2_wave", 5 }, { "move2_to_growl", 25 },
             { "squash_on", 1 }, { "squash_amt", 65 }, { "mangle", 40 } },
             { 0, 40, 70, 90, 100, 95, 85, 75, 65, 55, 45, 35, 25, 15, 8, 0 }) });
+        // the mod wheel does something on every factory sound (nothing changes until you push it up):
+        // on an 808 it adds edge and opens the layer, on a tearout sound it pushes the GROWL
+        for (auto& fp : v)
+        {
+            if (std::string (fp.name) == "Init") continue;
+            bool hasWheel = false;
+            for (const auto& kv : fp.values) hasWheel = hasWheel || kv.first.rfind ("wheel_", 0) == 0;
+            if (hasWheel) continue;
+            if (std::string (fp.category) == "TEAROUT") { fp.values.emplace_back ("wheel_to_growl", 60.0f); fp.values.emplace_back ("wheel_to_vowel", 30.0f); }
+            else                                        { fp.values.emplace_back ("wheel_to_shape", 45.0f); fp.values.emplace_back ("wheel_to_grit", 25.0f); }
+        }
         return v;
     }();
     return list;

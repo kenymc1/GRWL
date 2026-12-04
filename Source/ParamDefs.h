@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 
 namespace toxn
@@ -211,7 +212,7 @@ inline const std::vector<ParamDef>& paramDefs()
            "One fader for the whole growl: it opens a mouth from U through O to A, pushes the LAYER's FM harder and drives it all thicker. "
            "Ride it, or move it with the mod matrix.");
         // ---- TEAROUT LAYER: an FM growl on top of the 808 that only feeds the mangler (the 808 stays the clean low end)
-        B ("mid_on", "Layer On", false, "LAYER: an FM growl that plays with the 808. Only the mangler hears it, so the 808 stays your clean sub.");
+        B ("mid_on", "Layer On", false, "LAYER: an FM or wavetable growl that plays with the 808. Only the mangler hears it, so the 808 stays your clean sub.");
         F ("mid_level", "Layer Level", 0, 100, 80, "%", "How loud the LAYER goes into the mangler. The 808's sub is not touched.");
         C ("mid_ratio", "Layer Ratio", { "1:1", "2:1", "3:2", "1:2" }, 0, "The FM ratio of the LAYER. 1:1 is a classic growl, 2:1 hollow, 3:2 metallic, 1:2 dark and huge.");
         F ("mid_fm", "Layer FM", 0, 100, 40, "%", "How hard the LAYER growls. MOVE (through SHAPE in the matrix) and GROWL push it further.");

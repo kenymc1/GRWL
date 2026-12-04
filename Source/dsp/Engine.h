@@ -28,6 +28,9 @@ struct SampleData
     juce::String path;            // where it was loaded from (presets keep this)
 };
 
+/** One cycle of the 808's oscillator (with BODY), as the engine plays it once the pitch drop has settled. For the screen. */
+void oscCycle (int wave, float shape, float body, float* out, int n);
+
 class Engine
 {
 public:
@@ -66,7 +69,8 @@ public:
     std::atomic<float> modEnvNow { 0.0f };      // the MOD ENV right now, 0..1
     std::atomic<float> velNow { 0.0f };         // velocity of the last hit, 0..1
     std::atomic<float> wheelNow { 0.0f };       // the mod wheel, 0..1
-    std::atomic<float> wtPosNow { 0.0f };       // the LAYER's WAVETABLE position with its modulation, 0..1
+    std::atomic<float> shapeNow { 0.0f };       // the 808's SHAPE with its modulation, 0..1
+    std::atomic<float> wtPosNow { 0.0f };       // the LAYER's WAVETABLE position (or its FM amount) with all modulation, 0..1
     std::atomic<float> wtWarpNow { 0.0f };
     std::atomic<float> growlNow { 0.0f };       // the GROWL fader with its modulation, 0..1
     std::atomic<float> cutoffNow { 1200.0f };   // the FILTER cutoff right now, Hz

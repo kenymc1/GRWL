@@ -305,6 +305,102 @@ int main (int argc, char** argv)
                        ft != nullptr ? ft->getCurrentValueAsText().toRawUTF8() : "?");
             }
 
+            // a set saved before 0.4: BODY, the mod wheel, glide modes, the wavetable layer and the macros open at their defaults
+            {
+                const char* added[] = { "Body", "Wheel > Growl", "Wheel > Pitch", "Wheel > Env", "Glide Mode", "Glide Curve",
+                                        "Layer Type", "Wavetable", "Position", "Warp", "Macro 1", "Macro 4" };
+                for (auto* nm : added) if (auto* q = find (*inst, nm)) q->setValueNotifyingHost (0.7f);
+                pump (100);
+                juce::MemoryBlock s0; inst->getStateInformation (s0);
+                auto ws = unwrap (s0);
+                int dropped = 0, found = 0;
+                if (auto* xml = ws.plugin.get())
+                {
+                    juce::Array<juce::XmlElement*> drop;
+                    for (auto* e : xml->getChildIterator())
+                    {
+                        const auto id = e->getStringAttribute ("id");
+                        if ((e->hasTagName ("PARAM") && (id == "body" || id.startsWith ("wheel_") || id.startsWith ("glide_") || id == "mid_type"
+                                                         || id.startsWith ("wt_") || id.startsWith ("macro")))
+                            || e->hasTagName ("MACROS") || e->hasTagName ("WAVETABLE"))
+                            drop.add (e);
+                    }
+                    for (auto* e : drop) { xml->removeChildElement (e, true); ++dropped; }
+                    auto s1 = rewrap (ws);
+                    inst->setStateInformation (s1.getData(), (int) s1.getSize());
+                    pump (100);
+                }
+                bool atDefault = true;
+                for (auto* nm : added)
+                    if (auto* q = find (*inst, nm)) { ++found; atDefault = atDefault && std::abs (q->getValue() - q->getDefaultValue()) < 1.0e-4f; }
+                    else atDefault = false;
+                CHECK (dropped >= 20 && found == (int) std::size (added) && atDefault,
+                       "a set from before 0.4 opens with BODY, the WHEEL row, glide, wavetable and macros at their defaults (%d dropped)", dropped);
+                juce::MemoryBlock s2; inst->getStateInformation (s2);
+                auto w2 = unwrap (s2);
+                auto* mx = w2.plugin != nullptr ? w2.plugin->getChildByName ("MACROS") : nullptr;
+                CHECK (mx != nullptr && mx->getNumChildElements() == 9, "an older set gets the ready-made macros (%d knobs on them)",
+                       mx != nullptr ? mx->getNumChildElements() : -1);
+            }
+
+            // your macros and your own wavetable are saved with the set, and the table plays
+            {
+                for (auto* p : params) p->setValueNotifyingHost (p->getDefaultValue());
+                pump (100);
+                juce::MemoryBlock s0; inst->getStateInformation (s0);
+                auto ws = unwrap (s0);
+                if (auto* xml = ws.plugin.get())
+                {
+                    if (auto* old = xml->getChildByName ("MACROS")) xml->removeChildElement (old, true);
+                    auto* mx = xml->createNewChildElement ("MACROS");
+                    auto* a = mx->createNewChildElement ("ASSIGN");
+                    a->setAttribute ("macro", 2); a->setAttribute ("id", "filt_reso"); a->setAttribute ("depth", -0.4);
+                    // four waves, a sine slowly turning into a square
+                    const int frames = 4, len = 2048;
+                    juce::MemoryBlock mb ((size_t) frames * len * sizeof (juce::int16));
+                    auto* d = static_cast<juce::int16*> (mb.getData());
+                    for (int f = 0; f < frames; ++f)
+                        for (int i = 0; i < len; ++i)
+                        {
+                            const double x = std::sin (2.0 * 3.14159265 * i / len);
+                            const double y = std::tanh (x * (1.0 + 6.0 * f)) / std::tanh (1.0 + 6.0 * f);
+                            d[f * len + i] = juce::ByteOrder::swapIfBigEndian ((juce::int16) (30000.0 * y));
+                        }
+                    auto* wt = xml->createNewChildElement ("WAVETABLE");
+                    wt->setAttribute ("name", "My Table"); wt->setAttribute ("path", ""); wt->setAttribute ("frames", frames);
+                    wt->setAttribute ("data", mb.toBase64Encoding());
+                    for (auto* e : xml->getChildIterator())
+                        if (e->hasTagName ("PARAM"))
+                        {
+                            const auto id = e->getStringAttribute ("id");
+                            if (id == "mid_on" || id == "mid_type") e->setAttribute ("value", 1.0);
+                            if (id == "wt_table") e->setAttribute ("value", 6.0);
+                            if (id == "wt_pos") e->setAttribute ("value", 60.0);
+                        }
+                    auto s1 = rewrap (ws);
+                    inst->setStateInformation (s1.getData(), (int) s1.getSize());
+                    pump (100);
+                }
+                auto* tb = find (*inst, "Wavetable");
+                CHECK (tb != nullptr && tb->getCurrentValueAsText() == "Yours", "a set with your own wavetable opens on it (%s)",
+                       tb != nullptr ? tb->getCurrentValueAsText().toRawUTF8() : "?");
+                bool ok = true;
+                const float pk = play (*inst, sr, 512, 1.0, true, &ok);
+                CHECK (ok && pk > 0.05f, "your wavetable plays after reload (peak %.3f)", pk);
+                juce::MemoryBlock s2; inst->getStateInformation (s2);
+                auto w2 = unwrap (s2);
+                auto* mx = w2.plugin != nullptr ? w2.plugin->getChildByName ("MACROS") : nullptr;
+                auto* a = mx != nullptr ? mx->getChildByName ("ASSIGN") : nullptr;
+                CHECK (mx != nullptr && mx->getNumChildElements() == 1 && a != nullptr && a->getStringAttribute ("id") == "filt_reso"
+                           && a->getIntAttribute ("macro") == 2 && std::abs (a->getDoubleAttribute ("depth") + 0.4) < 1.0e-4,
+                       "your macro assignments are saved with the set again");
+                auto* wt = w2.plugin != nullptr ? w2.plugin->getChildByName ("WAVETABLE") : nullptr;
+                CHECK (wt != nullptr && wt->getStringAttribute ("name") == "My Table" && wt->getIntAttribute ("frames") == 4,
+                       "your wavetable is saved with the set again");
+                for (auto* p : params) p->setValueNotifyingHost (p->getDefaultValue());
+                pump (100);
+            }
+
             // the look (color and analyzer) and a print are kept with the session
             for (auto* p : params) p->setValueNotifyingHost (p->getDefaultValue());
             pump (100);

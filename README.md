@@ -2,6 +2,8 @@
 
 An 808 sound design synth by McEastlandAudio, in the same family as HITT and CKT. Play it from a MIDI clip and it starts as a clean 808, then the tearout engine tears it up.
 
+![TOXN](docs/screenshots/toxn-main.png)
+
 - **808:** sine, triangle, square, saw or FM, with a pitch drop, click and a clean sub underneath. 808 DECAY fades each note like a classic 808; HOLD NOTE holds for as long as the MIDI note. BODY fills in the low mids so the 808 sounds full instead of hollow, without touching the sub. MONO glides between overlapping notes; POLY plays up to 8 at once. GLIDE MODE: OVERLAP slides only when notes overlap, ALWAYS slides into every note; GLIDE CURVE picks SMOOTH, LINEAR or SWOOP (hangs, then dives).
 - **LAYER:** a tearout layer that plays with the 808 and only feeds the mangler, so the sub stays clean. FM: pick a ratio, then set FM and FEEDBACK from a smooth growl to a buzzing saw to a tear. WAVETABLE: six original tables (GRIND, VOCAL, FOLD, PULSE, METAL, RESO SAW), with POSITION and WARP; LOAD your own WAV (2048-sample waves, or a single cycle) or drop it on the panel, and it is saved with your set and your presets. MOVE (through SHAPE in the matrix) and GROWL push it further. UNISON stacks up to 7 detuned copies and SPREAD spreads them wide, while the low end stays mono. NOISE adds rumble or hiss (COLOR) that goes into the mangler.
 - **GRIT:** three distortion stages (fold, clip, bitcrush, tube, rectify and more), in a row, side by side, or as BANDS with a different type on the lows, mids and highs. LOW END keeps the sub clean underneath.
